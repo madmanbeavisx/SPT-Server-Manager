@@ -30,7 +30,7 @@ public class ModFiles(ManagerPaths paths, ModArchive archives, IModStore store) 
 {
     public InstalledMod Install(InstalledMod details, string archive, IReadOnlyList<InstalledMod> installed)
     {
-        var layout = archives.Inspect(archive);
+        var layout = WithoutSharedDocuments(details.ModId, archives.Inspect(archive), installed);
         // Extracting can stop halfway and follows links, so it goes to a new folder of the manager's own.
         var staging = Path.Combine(paths.Staging, Guid.NewGuid().ToString("N"));
         try
@@ -54,6 +54,7 @@ public class ModFiles(ManagerPaths paths, ModArchive archives, IModStore store) 
 
     public void RefuseTaken(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed)
     {
+        layout = WithoutSharedDocuments(modId, layout, installed);
         RefuseClashes(modId, layout, installed);
         var old = Recorded(installed.FirstOrDefault(m => m.ModId == modId)?.ServerFiles ?? []).Select(f => f.Parts).ToList();
         RefuseHandFolders(layout.Server.Values.ToList(), old, installed);
@@ -212,6 +213,22 @@ public class ModFiles(ManagerPaths paths, ModArchive archives, IModStore store) 
         var path = Join(root, parts);
         if (link >= 0 || File.Exists(path)) Delete(path);
         PruneEmpty(root, parts);
+    }
+
+    // An add-on often brings the licence of its mod. The one that is there stays, and it keeps a single owner, so that no
+    // path is in the player pack twice.
+    private static ModLayout WithoutSharedDocuments(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed)
+    {
+        var others = installed.Where(m => m.ModId != modId).ToList();
+        return new ModLayout(Without(layout.Server, m => m.ServerFiles), Without(layout.Client, m => m.ClientFiles));
+
+        Dictionary<string, string> Without(
+            IReadOnlyDictionary<string, string> incoming, Func<InstalledMod, IReadOnlyList<InstalledFile>> side)
+        {
+            var taken = others.SelectMany(m => Recorded(side(m))).Select(f => string.Join('/', f.Parts))
+                .Where(DocumentFile.Is).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return incoming.Where(f => !taken.Contains(f.Value)).ToDictionary();
+        }
     }
 
     private static void RefuseClashes(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed)

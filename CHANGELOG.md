@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Fixed: an add-on that brings the same licence or readme file as its mod can now be installed.
+
 ## 1.0.0
 
 The first public version, for SPT 5.0.0 and Fika 3.0.0.

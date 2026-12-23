@@ -109,6 +109,55 @@ public sealed class ModFilesTests : IDisposable
     }
 
     [Fact]
+    public void An_addon_may_bring_the_same_licence_as_its_mod()
+    {
+        const string folder = "BepInEx/plugins/UseItemsAnywhere/";
+        var main = Install(1, (folder + "LICENSE", "main"), (folder + "UseItemsAnywhere.dll", "main"));
+
+        var addon = Install(2, (folder + "license", "addon"), (folder + "UseItemsAnywhereFika.dll", "addon"));
+
+        // The first one stays, so that no path is in the player pack twice.
+        Assert.Equal([folder + "UseItemsAnywhereFika.dll"], addon.ClientFiles.Select(f => f.Path));
+        Assert.Equal("main", File.ReadAllText(Client(1, folder + "LICENSE")));
+        Assert.Equal([folder + "UseItemsAnywhereFika.dll"], Install(2, (folder + "LICENSE", "2"), (folder + "UseItemsAnywhereFika.dll", "2")).ClientFiles.Select(f => f.Path));
+        Assert.Equal(main.ClientFiles.Count, Install(1, (folder + "LICENSE", "3"), (folder + "UseItemsAnywhere.dll", "3")).ClientFiles.Count);
+    }
+
+    [Fact]
+    public void A_shared_server_readme_stays_as_the_first_mod_shipped_it()
+    {
+        Install(1, ("user/mods/a/README.md", "first"), ("user/mods/a/a.dll", "a"));
+
+        var addon = Install(2, ("user/mods/a/README.md", "second"), ("user/mods/a/b.dll", "b"));
+        Assert.Equal("first", File.ReadAllText(Server("a/README.md")));
+
+        _files.Remove(addon);
+        Assert.Equal(["a/README.md", "a/a.dll"], AllModFiles());
+    }
+
+    [Theory]
+    [InlineData("a.dll")]
+    [InlineData("config.json")]
+    [InlineData("license.json")]
+    [InlineData("license.dll")]
+    [InlineData("notes.txt")]
+    public void Other_files_of_another_mod_are_still_refused(string name)
+    {
+        Install(1, ("BepInEx/plugins/a/" + name, "1"));
+
+        Assert.Equal($"Mod 1 already has the file BepInEx/plugins/a/{name}.",
+            Refusal(2, ("BepInEx/plugins/a/" + name, "1"), ("BepInEx/plugins/a/b.dll", "b")));
+    }
+
+    [Fact]
+    public void A_licence_where_another_mod_has_a_folder_is_refused()
+    {
+        Install(1, ("BepInEx/plugins/a/LICENSE/MIT.txt", "1"));
+
+        Assert.Contains("already has the file", Refusal(2, ("BepInEx/plugins/a/LICENSE", "2"), ("BepInEx/plugins/a/b.dll", "b")));
+    }
+
+    [Fact]
     public void Update_removes_files_the_new_version_dropped()
     {
         Install(1, ("user/mods/a/old.dll", "old"), ("user/mods/a/db/x.json", "x"), ("user/mods/a/a.dll", "1"),

@@ -156,6 +156,23 @@ public sealed partial class ApiTests
     }
 
     [Fact]
+    public async Task An_addon_with_the_licence_of_its_Forge_mod_can_be_uploaded()
+    {
+        const string folder = "BepInEx/plugins/UseItemsAnywhere/";
+        var app = App().WithFika();
+        app.Forge.WithFika().Mod(7, "Use Items Anywhere", "3.0.0", "compatible", folder + "LICENSE", folder + "UseItemsAnywhere.dll");
+        await app.SignedInAsync();
+        await app.PostAsync("apply", new { planId = await PlanIdAsync(app, "install", 7) });
+        await app.IdleAsync();
+
+        await InstallUploadAsync(app, Archive((folder + "LICENSE", "x"), (folder + "UseItemsAnywhereFika.dll", "x")), "Sync.zip");
+
+        using var pack = new ZipArchive(File.OpenRead(Path.Combine(app.Paths.Pack, "player-pack.zip")));
+        Assert.Equal([folder + "LICENSE", folder + "UseItemsAnywhere.dll", folder + "UseItemsAnywhereFika.dll"],
+            pack.Entries.Select(e => e.FullName).Where(n => n.StartsWith(folder)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Unusable_files_are_refused_and_not_kept()
     {
         var app = await App().WithFika().SignedInAsync();
