@@ -1,0 +1,11 @@
+{
+  "success": true,
+  "data": {
+    "verified_at": "2026-12-21T02:41:21.000000Z",
+    "file_count": 1,
+    "truncated": false,
+    "files": [
+      "BepInEx/plugins/Terkoiz.Freecam/Terkoiz.Freecam.dll"
+    ]
+  }
+}

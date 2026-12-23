@@ -1,0 +1,6 @@
+# Only what the image is built from.
+*
+!docker
+!src
+**/bin
+**/obj

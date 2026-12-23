@@ -1,0 +1,22 @@
+namespace Manager.Core.Forge;
+
+/// <summary>One release of a mod on the Forge.</summary>
+public record ForgeVersion(int Id, string Version, string Link, long? Size, string FikaCompatibility);
+
+/// <summary>
+/// A mod on the Forge. A null Version from a search means "not known from the search", because a search only
+/// holds recent releases; ask GetModAsync. From GetModAsync it means no release fits.
+/// </summary>
+public record ForgeMod(int Id, string Guid, string Name, string Teaser, string Url, ForgeVersion? Version);
+
+/// <summary>A mod another mod needs. Version is null when no release fits.</summary>
+public record ForgeDependency(int ModId, string Name, ForgeVersion? Version, bool Conflict, IReadOnlyList<ForgeDependency> Children);
+
+/// <summary>What the Forge says about installed mods, keyed by mod ID. Blocked holds the reason to show.</summary>
+public record UpdateReport(
+    IReadOnlyDictionary<int, ForgeVersion> Updates,
+    IReadOnlyDictionary<int, string> Blocked,
+    IReadOnlySet<int> Incompatible);
+
+/// <summary>The Forge gave no usable answer. The message is shown to the user.</summary>
+public class ForgeUnavailableException(string message) : Exception(message);

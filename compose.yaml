@@ -1,0 +1,25 @@
+# SPT Server Manager. Start it with: docker compose up -d --build
+services:
+  spt:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: spt-server-manager:local
+    platform: linux/amd64
+    ports:
+      - "6969:6969" # SPT and Fika. Players connect here.
+      - "8080:8080" # The manager's page: http://<this computer>:8080
+    environment:
+      # CHANGE THIS. The password for the manager's page. It does not start with "change-me".
+      # Keep the quotes, and use only letters and digits.
+      MANAGER_PASSWORD: "change-me"
+      # CHANGE THIS to the address players use to reach this computer, for example 192.168.1.20.
+      SPT_BACKEND_IP: 0.0.0.0
+      # The user and group that own SPT's files on this computer. "id -u" and "id -g" show yours.
+      PUID: 1000
+      PGID: 1000
+    volumes:
+      - ./data/spt:/opt/spt/user # Profiles, server mods and SPT's logs.
+      - ./data/manager:/data # The manager's own files and backups.
+    stop_grace_period: 90s # SPT gets time to save the profiles.
+    restart: unless-stopped

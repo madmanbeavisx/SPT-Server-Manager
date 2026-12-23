@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPT Server Manager</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<main id="signin" hidden>
+  <form id="signin-form">
+    <h1>SPT Server Manager</h1>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="main">Sign in</button>
+    <p id="signin-error" class="error" role="alert"></p>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header>
+    <div>
+      <h1 id="versions">SPT</h1>
+      <p id="state" role="status"><span class="dot"></span><span id="state-text"></span></p>
+    </div>
+    <div class="buttons">
+      <button id="start" class="main">Start</button>
+      <button id="stop">Stop</button>
+      <button id="restart">Restart</button>
+      <button id="signout" class="quiet">Sign out</button>
+    </div>
+  </header>
+  <p id="offline" class="notice bad" hidden><span id="offline-text" role="alert"></span></p>
+  <div id="message" class="notice bad" hidden>
+    <span id="message-text" role="alert"></span>
+    <button id="message-close" aria-label="Dismiss this message">Dismiss</button>
+  </div>
+  <div id="last-error" class="notice bad" hidden>
+    <span id="last-error-text" role="alert"></span>
+    <button id="last-error-close" aria-label="Dismiss the last error">Dismiss</button>
+  </div>
+  <p id="busy" class="notice" role="status" hidden></p>
+  <p id="mods-rejected" class="notice bad" role="alert" hidden>SPT does not accept one of the mods, so it runs without any, also without Fika. The log says which mod and why. Remove or update it, then restart SPT.</p>
+  <p id="fika-missing" class="notice" hidden>Fika is not installed, so SPT is not started. <button id="fika-retry" data-change>Try again</button></p>
+
+  <main>
+    <section>
+      <div class="title"><h2>Installed mods</h2><button id="update-all" data-change hidden>Update all</button></div>
+      <p id="mods-note" class="muted" hidden></p>
+      <ul id="mods"></ul>
+    </section>
+
+    <section>
+      <h2><label for="search">Add a mod</label></h2>
+      <form id="search-form" class="row" role="search">
+        <input id="search" type="search" placeholder="Search the Forge" autocomplete="off">
+        <button>Search</button>
+      </form>
+      <p id="search-note" class="muted" role="status"></p>
+      <ul id="results"></ul>
+      <div class="upload">
+        <span>Not on the Forge?</span>
+        <button id="upload" type="button">Upload a mod</button>
+        <input id="upload-file" type="file" accept=".zip,.7z" aria-label="Mod to upload" hidden>
+        <span class="muted">A zip or 7z of up to 1 GB, with <code>user/mods</code> or <code>BepInEx</code> inside.</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>For your friends</h2>
+      <p class="muted">One zip with Fika and every client mod. They extract it into their SPT folder.</p>
+      <div class="buttons">
+        <a id="pack" class="button" download>Download player pack</a>
+        <button id="copy">Copy link</button>
+      </div>
+      <p id="local-link" class="muted" hidden>This link only works on this computer. To get one for your friends, open this page with the address they use.</p>
+      <p id="link" class="muted" hidden></p>
+    </section>
+
+    <section>
+      <h2>Edit files</h2>
+      <p class="muted">Settings of your mods and of SPT itself.</p>
+      <div class="row">
+        <input id="file-filter" type="search" placeholder="Filter by name" autocomplete="off" aria-label="Filter the files by name">
+        <select id="file" aria-label="File to edit"></select>
+      </div>
+      <p id="files-note" class="muted" role="status"></p>
+      <div id="editor" hidden>
+        <p><label for="file-text" id="file-name" class="name"></label></p>
+        <textarea id="file-text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+        <div class="buttons">
+          <button id="file-save" type="button" class="main" data-change>Save</button>
+          <button id="file-undo" type="button" data-change>Undo last save</button>
+          <button id="file-close" type="button">Close</button>
+        </div>
+        <p id="file-error" class="error" role="alert"></p>
+        <p id="file-note" class="muted" role="status"></p>
+        <p id="file-restart" hidden>SPT uses it after a restart, which ends any raid that is running. <button id="file-restart-now" type="button">Restart SPT</button></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>SPT's own panel</h2>
+      <p><a id="panel" target="_blank" rel="noopener noreferrer">Open the panel</a> to change game settings and profiles.
+        The first sign-in is <code>spt</code> with the password <code id="panel-password"></code>, then SPT asks for a new one.
+        Your browser will warn about the certificate, because SPT makes its own.</p>
+    </section>
+
+    <section>
+      <h2>Log</h2>
+      <pre id="log" tabindex="0" aria-label="SPT log, last 200 lines"></pre>
+    </section>
+  </main>
+</div>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2>
+  <ul id="confirm-changes"></ul>
+  <ul id="confirm-warnings" class="warnings"></ul>
+  <p id="confirm-note" class="muted"></p>
+  <div class="buttons">
+    <button id="confirm-yes" class="main"></button>
+    <button id="confirm-no">Cancel</button>
+  </div>
+</dialog>
+</body>
+</html>

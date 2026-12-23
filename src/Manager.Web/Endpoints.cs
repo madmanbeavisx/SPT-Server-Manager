@@ -1,0 +1,120 @@
+using Manager.Core.Files;
+using Manager.Core.Mods;
+using Manager.Core.Packs;
+using Manager.Core.Server;
+using Microsoft.Net.Http.Headers;
+
+namespace Manager.Web;
+
+/// <summary>The routes. They only translate between HTTP and the services.</summary>
+internal static class Endpoints
+{
+    private const int LongestSearch = 200;
+
+    private sealed record LoginRequest(string? Password);
+    private sealed record PlanRequest(string? Kind, int[]? ModIds);
+    private sealed record ApplyRequest(Guid PlanId);
+
+    private sealed record SaveRequest(string? Path, string? Text, string? Version);
+
+    public static void MapManager(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/healthz", () => "ok");
+        app.MapGet("/pack/{code}", SendPack);
+
+        var api = app.MapGroup("/api");
+        api.MapPost("/login", LoginAsync);
+        api.MapPost("/logout", async (HttpContext context) => { await context.SignOutAdminAsync(); return Done(); });
+
+        api.MapGet("/status", (IStatusReader status) => status.Read());
+        api.MapGet("/log", (IServerProcess server) => new { lines = server.Log });
+
+        api.MapPost("/server/start", async (IServerControl server) => { await server.StartAsync(); return Done(); });
+        api.MapPost("/server/stop", async (IServerControl server) => { await server.StopAsync(); return Done(); });
+        api.MapPost("/server/restart", async (IServerControl server) => { await server.RestartAsync(); return Done(); });
+
+        api.MapGet("/mods", (IInstalledList list) => list.GetAsync());
+        api.MapGet("/search", SearchAsync);
+        api.MapPost("/plan", PlanAsync);
+        api.MapPost("/upload", async (string? name, HttpRequest request, IModChanges changes, CancellationToken ct) =>
+            Planned(await changes.PlanUploadAsync(name, request.Body, ct)));
+        api.MapPost("/apply", (ApplyRequest request, IModChanges changes) => { changes.Apply(request.PlanId); return Begun(); });
+
+        api.MapGet("/files", (IFileEditing files) => new { groups = files.List() });
+        api.MapGet("/files/text", (string? path, IFileEditing files, UserText text) => Text(files.Read(path ?? ""), text));
+        api.MapPost("/files/save", async (SaveRequest request, IFileEditing files, UserText text) => Text(await files.SaveAsync(
+            request.Path ?? "", request.Text ?? throw BadRequest("There is no text to save."), request.Version ?? ""), text));
+        api.MapPost("/files/undo", async (SaveRequest request, IFileEditing files, UserText text) =>
+            Text(await files.UndoAsync(request.Path ?? "", request.Version ?? ""), text));
+
+        api.MapPost("/fika/retry", (IModChanges changes) => { changes.RetryFika(); return Begun(); });
+    }
+
+    private static async Task<IResult> LoginAsync(LoginRequest request, HttpContext context, LoginGuard guard)
+    {
+        switch (guard.Try(context.Connection.RemoteIpAddress, request.Password))
+        {
+            case LoginResult.Right:
+                await context.SignInAdminAsync();
+                return Done();
+            case LoginResult.Blocked:
+                throw new RefusedException(StatusCodes.Status429TooManyRequests, "Too many wrong passwords. Wait a minute and try again.");
+            default:
+                throw new RefusedException(StatusCodes.Status401Unauthorized, "Wrong password.");
+        }
+    }
+
+    private static async Task<IResult> SearchAsync(string? q, IModSearch search, CancellationToken ct)
+    {
+        var text = q?.Trim() ?? "";
+        if (text.Length > LongestSearch) throw BadRequest("This search is too long.");
+        return Results.Ok(new { results = text.Length == 0 ? [] : await search.SearchAsync(text, ct) });
+    }
+
+    private static async Task<IResult> PlanAsync(PlanRequest request, IModChanges changes, CancellationToken ct)
+    {
+        ChangeKind kind = request.Kind switch
+        {
+            "install" => ChangeKind.Install,
+            "update" => ChangeKind.Update,
+            "remove" => ChangeKind.Remove,
+            _ => throw BadRequest("Choose install, update or remove."),
+        };
+        if (request.ModIds is not { Length: > 0 } modIds) throw BadRequest("Choose a mod.");
+        if (kind != ChangeKind.Update && modIds.Length > 1) throw BadRequest("Choose one mod at a time.");
+
+        return Planned(await changes.PlanAsync(kind, modIds, ct));
+    }
+
+    private static FileText Text(FileText file, UserText text) =>
+        file.Trouble is null ? file : file with { Trouble = text.Clean(file.Trouble) };
+
+    private static IResult Planned(ChangePlan plan) => Results.Ok(new
+    {
+        id = plan.Id,
+        changes = plan.Changes.Select(c => new
+        {
+            kind = c.Kind.ToString().ToLowerInvariant(),
+            name = c.Name,
+            version = c.Upload is null ? c.Version?.Version : null, // An upload's own version is not known.
+            adds = c.Upload?.Adds,
+        }),
+        warnings = plan.Warnings,
+    });
+
+    // The link is all a player has, so it works without signing in.
+    private static IResult SendPack(string code, IPlayerPack pack)
+    {
+        if (!pack.IsCode(code) || pack.OpenRead() is not { } file) return Results.NotFound();
+        // Lets an interrupted download go on only if the pack is still the same one.
+        var made = File.GetLastWriteTimeUtc(((FileStream)file).SafeFileHandle);
+        return Results.File(file, "application/zip", "spt-player-pack.zip", made,
+            new EntityTagHeaderValue($"\"{made.Ticks:x}-{file.Length:x}\""), enableRangeProcessing: true);
+    }
+
+    private static RefusedException BadRequest(string message) => new(StatusCodes.Status400BadRequest, message);
+
+    private static IResult Done() => Results.Ok(new { });
+
+    private static IResult Begun() => Results.Json(new { }, statusCode: StatusCodes.Status202Accepted);
+}

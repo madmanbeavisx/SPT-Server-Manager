@@ -1,0 +1,19 @@
+namespace Manager.Core.Forge;
+
+/// <summary>What the manager needs from the Forge. Facade: callers never see the Forge's API format.</summary>
+public interface IForgeClient
+{
+    Task<IReadOnlyList<ForgeMod>> SearchAsync(string text, string sptVersion, CancellationToken ct);
+
+    /// <summary>Gets a mod with the newest release that fits, or with the named release if that one fits.</summary>
+    Task<ForgeMod> GetModAsync(int modId, string sptVersion, string? version, CancellationToken ct);
+
+    Task<IReadOnlyList<string>> GetFilesAsync(int modId, int versionId, CancellationToken ct);
+
+    Task<IReadOnlyList<ForgeDependency>> GetDependenciesAsync(int modId, string version, string sptVersion, CancellationToken ct);
+
+    Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct);
+
+    /// <summary>Downloads a release, or reuses a finished download, and returns the file's path.</summary>
+    Task<string> DownloadAsync(int modId, ForgeVersion version, CancellationToken ct);
+}

@@ -1,0 +1,18 @@
+namespace Manager.Core.Mods;
+
+/// <summary>
+/// A file the manager put in place, with the hash it had when shipped. The path uses '/' and is relative
+/// to user/mods for server files, and to the mod's client folder for client files.
+/// </summary>
+public record InstalledFile(string Path, string Sha256);
+
+public record InstalledMod(
+    int ModId,
+    string Guid,
+    string Name,
+    string Version,
+    int VersionId,
+    bool BuiltIn,
+    IReadOnlyList<int> DependsOn,
+    IReadOnlyList<InstalledFile> ServerFiles,
+    IReadOnlyList<InstalledFile> ClientFiles);
