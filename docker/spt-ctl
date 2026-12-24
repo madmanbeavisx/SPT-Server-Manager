@@ -1,0 +1,106 @@
+#!/bin/bash -p
+# Starts and stops SPT for the manager. The manager may run this as root, with "start", "stop" or "kill" and nothing
+# else, so nothing here depends on what the caller passes on (-p ignores shell settings in the environment).
+#
+# Signals are sent with the rights of SPT's own user (see send). The kernel then refuses to deliver them to anybody
+# else's process, so an old or reused process number can do no harm.
+set -uo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+pid_file=/run/spt.pid
+lock_file=/run/spt.lock # Locked for as long as "start" runs.
+send_lock=/run/spt.send # Locked while a signal is sent.
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+setting() { # name
+  sed -n "s/^$1=\([1-9][0-9]*\)$/\1/p" /run/spt.env
+}
+
+is_started() {
+  ! flock -n "$lock_file" true
+}
+
+# Sends a signal to one process of SPT's user, or with -1 to all of them. Fails if nobody got it.
+#
+# The sender may signal whom SPT's user may, because that is its effective user. Its real and saved user are its own
+# (spt-signal), so SPT's mods cannot signal it back: a mod that kills all it can would otherwise always win. The change
+# also takes away all of root's rights. It has to be made by the program that sends the signal, as starting another
+# one would change the saved user. Two senders could signal each other, so they take turns.
+send() { # signal, process number
+  flock -w 1 "$send_lock" env -i setpriv --regid "$sender" --clear-groups /usr/bin/perl -e '
+    my ($signal, $target, $spt, $own) = @ARGV;
+    my $setresuid = 117; # On x86-64, the only kind this image is made for.
+    syscall($setresuid, $own + 0, $spt + 0, $own + 0) == 0 && $< == $own && $> == $spt or die "No change of user.\n";
+    exit($target != $$ && kill($signal, $target + 0) ? 0 : 1);
+  ' "$1" "$2" "$puid" "$sender"
+}
+
+# Ends all processes of SPT's user. Tries again, because a process may be starting others.
+end_all() {
+  local end=$((SECONDS + 5))
+  while pgrep -U "$puid" >/dev/null; do
+    (( SECONDS < end )) || return 1
+    send KILL -1
+    sleep 0.05
+  done
+}
+
+start() {
+  exec 9>>"$lock_file"
+  flock -w 2 9 || fail "SPT is already running."
+  rm -f "$pid_file"
+  end_all 9>&- || fail "Programs from the last run of SPT could not be ended."
+
+  # In the background, because there is work left when SPT has ended. It gets no input, as it would wait for a key
+  # after an error. Nothing started here gets the lock (9>&-), as whatever is left running would keep it.
+  (
+    umask 002 # The manager must be able to change what SPT makes.
+    cd /opt/spt || exit 1
+    # With no-new-privs, nothing SPT runs can become another user, so its processes can always be found and ended.
+    exec setpriv --no-new-privs gosu "$puid:$pgid" \
+      env -i PATH="$PATH" HOME=/opt/spt/user LANG=C.UTF-8 ./SPT.Server.Linux
+  ) </dev/null 9>&- &
+  local spt=$! code=0
+  echo "$spt" >"$pid_file"
+  wait "$spt" 2>/dev/null || code=$? # Without bash's own message about a killed program.
+  echo ended >"$pid_file"
+
+  # The manager reads and swaps files as soon as this returns, so this does not return before all is quiet.
+  until end_all 9>&-; do
+    echo "Something SPT started cannot be ended. Still trying." >&2
+  done
+  rm -f "$pid_file"
+  exit "$code"
+}
+
+# Asks SPT to close and does not wait for it. Tries again, because "start" may not have got to SPT yet. If SPT has
+# ended and "start" is only clearing up, there is nobody left to ask.
+stop() {
+  local end=$((SECONDS + 10))
+  while is_started; do
+    local pid
+    pid=$(cat "$pid_file" 2>/dev/null)
+    [[ $pid != ended ]] || return 0
+    if [[ $pid =~ ^[1-9][0-9]*$ ]] && send TERM "$pid"; then return 0; fi
+    (( SECONDS < end )) || fail "SPT could not be asked to stop."
+    sleep 0.1
+  done
+}
+
+[[ $# == 1 ]] || fail "Use: spt-ctl start | stop | kill"
+umask 077 # SPT's user must not be able to open the locks.
+puid=$(setting PUID)
+pgid=$(setting PGID)
+[[ -n $puid && -n $pgid ]] || fail "/run/spt.env does not name SPT's user."
+sender=$(id -u spt-signal) || exit 1
+
+case $1 in
+  start) start ;;
+  stop) stop ;;
+  kill) end_all || fail "SPT could not be ended." ;;
+  *) fail "Use: spt-ctl start | stop | kill" ;;
+esac

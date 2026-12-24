@@ -1,0 +1,38 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 164,
+      "guid": "com.terkoiz.freecam",
+      "name": "Freecam",
+      "teaser": "A flying free camera mode for E∗∗",
+      "detail_url": "https://sp-mod.com/mod/164/freecam",
+      "versions": [
+        {
+          "id": 11980,
+          "version": "1.4.7",
+          "link": "https://sp-mod.com/mod/download/164/freecam/1.4.7",
+          "content_length": 6289,
+          "spt_version_constraint": "~4.0 <4.1.0",
+          "fika_compatibility": "unknown"
+        },
+        {
+          "id": 14362,
+          "version": "1.4.8",
+          "link": "https://sp-mod.com/mod/download/164/freecam/1.4.8",
+          "content_length": 6017,
+          "spt_version_constraint": "~4.1",
+          "fika_compatibility": "unknown"
+        },
+        {
+          "id": 17794,
+          "version": "1.4.9",
+          "link": "https://sp-mod.com/mod/download/164/freecam/1.4.9/33016",
+          "content_length": 7142,
+          "spt_version_constraint": " ~5.0.0",
+          "fika_compatibility": "unknown"
+        }
+      ]
+    }
+  ]
+}

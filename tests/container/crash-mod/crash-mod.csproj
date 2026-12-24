@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>smoke-crash</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="/spt/SPTarkov.Server.Core.dll" Private="false" />
+    <Reference Include="/spt/SemanticVersioning.dll" Private="false" />
+  </ItemGroup>
+
+</Project>

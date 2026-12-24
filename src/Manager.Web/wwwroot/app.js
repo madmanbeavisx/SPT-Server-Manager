@@ -1,0 +1,506 @@
+'use strict';
+
+const $ = id => document.getElementById(id);
+const stateNames = { stopped: 'Stopped', starting: 'Starting', running: 'Running', stopping: 'Stopping', failed: 'Not running properly. See the log.' };
+const largestUpload = 1024 ** 3;
+const unreachable = "The manager can't be reached.";
+const verbs = { install: 'Install', update: 'Update', remove: 'Remove' };
+
+let status = null;
+let mods = [];
+let modsOld = true; // Until the list has been loaded after the last change.
+let planning = false;
+let upload = null; // The request that is sending a file.
+let uploadText = '';
+let dismissed = null; // The last error the user has closed.
+let timer = 0;
+// Only the newest answer of each kind counts.
+let refreshNumber = 0;
+let modsNumber = 0;
+let searchNumber = 0;
+let planNumber = 0;
+let fileNumber = 0;
+
+let fileGroups = [];
+let openFile = null; // As the server last sent it, so its text tells whether there are unsaved changes.
+let fileState = null; // SPT's state when the files were listed. Mods can make new ones when SPT starts.
+
+// Text from the Forge and from SPT only ever goes in as text, never as HTML.
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function button(text, label, action) {
+  const node = el('button', text);
+  node.type = 'button';
+  node.setAttribute('aria-label', label);
+  node.dataset.change = '';
+  node.addEventListener('click', action);
+  return node;
+}
+
+async function api(path, body) {
+  const options = body === undefined ? {} : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Manager': '1' },
+    body: JSON.stringify(body),
+  };
+  let response;
+  try {
+    response = await fetch('/api/' + path, options);
+  } catch {
+    throw new Error(unreachable);
+  }
+  if (response.status === 401 && path !== 'login') {
+    showSignIn();
+    throw new Error('Sign in again.');
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data?.message ?? 'Something went wrong.');
+  return data;
+}
+
+// Three places, so that none hides another: "offline" for the polling, "message" for the answer to a click, and
+// "last-error" for what went wrong with the last change.
+function showNotice(id, text) {
+  setText(id + '-text', text ?? '');
+  $(id).hidden = !text;
+}
+
+// Runs a button's work, and shows what went wrong if it fails.
+async function run(work) {
+  showNotice('message', '');
+  try {
+    await work();
+  } catch (error) {
+    if (!$('app').hidden) showNotice('message', error.message);
+  }
+}
+
+function showSignIn() {
+  clearTimeout(timer);
+  planNumber++; // An answer that is still to come must not open the dialog here.
+  planning = false;
+  upload?.abort();
+  if ($('confirm').open) $('confirm').close();
+  $('app').hidden = true;
+  $('signin').hidden = false;
+  $('password').focus();
+}
+
+async function showApp() {
+  $('signin').hidden = true;
+  $('app').hidden = false;
+  await refresh();
+}
+
+function showStatus() {
+  const { state, busy } = status;
+  $('versions').textContent = `SPT ${status.sptVersion}` + (status.fikaVersion ? ` · Fika ${status.fikaVersion}` : '');
+  $('state').dataset.state = state;
+  const since = state === 'running' && status.runningSince ? ` since ${new Date(status.runningSince).toLocaleString()}` : '';
+  setText('state-text', stateNames[state] + since);
+  const stopped = state === 'stopped' || state === 'failed';
+  $('start').hidden = !stopped;
+  $('stop').hidden = state === 'stopped'; // "failed" can also mean that SPT could not be stopped.
+  $('restart').hidden = stopped;
+  $('start').disabled = busy || !status.fikaVersion;
+  $('stop').disabled = busy || state === 'stopping';
+  $('restart').disabled = busy || state !== 'running';
+  $('busy').hidden = !busy && !planning;
+  setText('busy', busy ? `${status.step ?? 'Working'}…` : planning ? uploadText || 'Checking…' : '');
+  $('mods-rejected').hidden = busy || !status.modsRejected;
+  $('fika-missing').hidden = busy || Boolean(status.fikaVersion);
+  $('panel').href = `https://${location.hostname}:6969/`;
+  $('panel-password').textContent = status.panelPassword;
+  $('pack').href = `/pack/${status.packCode}`;
+  for (const node of document.querySelectorAll('[data-change]')) node.disabled = busy || planning;
+  $('upload').textContent = upload ? 'Cancel the upload' : 'Upload a mod';
+  $('upload').disabled = !upload && (busy || planning);
+  if (!status.lastError) dismissed = null;
+  showNotice('last-error', status.lastError === dismissed ? '' : status.lastError);
+}
+
+// Screen readers announce every write to a live area, so only write real changes.
+function setText(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+
+function parts(mod) {
+  if (mod.server === null || mod.server === undefined) return '';
+  return [mod.server && 'server', mod.client && 'client'].filter(Boolean).join(' + ');
+}
+
+function row(mod, details, warning, buttons) {
+  const item = el('li');
+  const about = el('div', '', 'about');
+  if (mod.url?.startsWith('https://')) {
+    const link = el('a', mod.name, 'name');
+    link.href = mod.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    about.append(link);
+  } else {
+    about.append(el('span', mod.name, 'name'));
+  }
+  about.append(el('p', details.filter(Boolean).join(' · '), 'muted'));
+  if (warning) about.append(el('p', warning, 'warn'));
+  item.append(about);
+  if (buttons.length) {
+    const group = el('div', '', 'buttons');
+    group.append(...buttons);
+    item.append(group);
+  }
+  return item;
+}
+
+async function loadMods() {
+  const number = ++modsNumber;
+  const data = await api('mods');
+  if (number !== modsNumber) return;
+  mods = data.mods;
+  $('mods').replaceChildren(
+    ...mods.map(mod => row(
+      mod,
+      [mod.uploaded ? `uploaded ${mod.version}` : mod.version, parts(mod), mod.builtIn && 'built in', mod.update && `${mod.update} is available`],
+      mod.unsupported ? 'Not for this SPT version' : mod.note,
+      [
+        mod.update && button('Update', `Update ${mod.name}`, () => plan('update', mod.ids)),
+        !mod.builtIn && button('Remove', `Remove ${mod.name}`, () => plan('remove', mod.ids)),
+      ].filter(Boolean))),
+    ...data.byHand.map(name => row({ name }, ['added by hand'], '', [])));
+  $('update-all').hidden = mods.filter(mod => mod.update).length < 2;
+  $('mods-note').textContent = data.updatesError ?? '';
+  $('mods-note').hidden = !data.updatesError;
+  if (status) showStatus();
+}
+
+async function loadFiles() {
+  fileState = status?.state ?? null;
+  fileGroups = (await api('files')).groups;
+  showFiles();
+}
+
+function showFiles() {
+  const filter = $('file-filter').value.trim().toLowerCase();
+  const groups = fileGroups
+    .map(group => ({ ...group, files: group.files.filter(file => `${group.name}/${file.name}`.toLowerCase().includes(filter)) }))
+    .filter(group => group.files.length);
+  const first = el('option', groups.length ? 'Choose a file' : 'No files');
+  first.value = '';
+  $('file').replaceChildren(first, ...groups.map(group => {
+    const node = el('optgroup');
+    node.label = group.name + ({ server: ' (server mod)', client: ' (client mod)' }[group.area] ?? '');
+    node.append(...group.files.map(file => {
+      const option = el('option', file.name);
+      option.value = file.path;
+      return option;
+    }));
+    return node;
+  }));
+  $('file').value = openFile?.path ?? '';
+  if ($('file').selectedIndex < 0) $('file').value = ''; // The filter hides it, or it is gone.
+}
+
+const unsaved = () => openFile !== null && $('file-text').value !== openFile.text;
+const mayDiscard = () => !unsaved() || confirm('Your changes to this file are not saved. Discard them?');
+
+function showFile(file, note = '') {
+  openFile = file;
+  $('editor').hidden = !file;
+  $('file-restart').hidden = true;
+  setText('file-error', file?.trouble ?? '');
+  setText('file-note', note);
+  if (!file) return;
+  const group = fileGroups.find(entry => entry.files.some(item => item.path === file.path));
+  const name = group?.files.find(item => item.path === file.path).name ?? file.path;
+  $('file-name').textContent = group ? `${group.name}: ${name}` : name;
+  if ($('file-text').value !== file.text) $('file-text').value = file.text;
+  file.text = $('file-text').value; // The browser has its own line ends.
+  $('file-undo').hidden = !file.canUndo;
+}
+
+async function chooseFile() {
+  const path = $('file').value;
+  if (!mayDiscard()) {
+    $('file').value = openFile.path;
+    return;
+  }
+  const number = ++fileNumber;
+  setText('files-note', '');
+  showFile(null);
+  if (!path) return;
+  try {
+    const file = await api('files/text?path=' + encodeURIComponent(path));
+    if (number !== fileNumber) return;
+    showFile(file);
+    $('file-text').scrollTop = 0;
+  } catch (error) {
+    if (number === fileNumber) setText('files-note', error.message);
+  }
+}
+
+// Saves or undoes. What was typed stays there if it fails.
+async function changeFile(action, note) {
+  const number = ++fileNumber;
+  const { path, version } = openFile;
+  const sent = $('file-text').value;
+  setText('file-error', '');
+  setText('file-note', '');
+  $('file-restart').hidden = true;
+  try {
+    const file = await api('files/' + action, { path, version, ...(action === 'save' && { text: sent }) });
+    if (number !== fileNumber) return;
+    const typed = $('file-text').value; // Something may have been typed meanwhile.
+    showFile(file, file.trouble ? '' : note);
+    if (typed !== sent) $('file-text').value = typed;
+    if (file.trouble) return;
+    if (path.startsWith('client/')) setText('file-note', `${note} Players get it with the new player pack, or from your sync mod.`);
+    else if (status?.state === 'running') $('file-restart').hidden = false;
+    else setText('file-note', `${note} SPT uses it when it starts.`);
+  } catch (error) {
+    if (number === fileNumber) setText('file-error', error.message);
+  }
+}
+
+async function search(event) {
+  event?.preventDefault();
+  const text = $('search').value.trim();
+  const number = ++searchNumber;
+  if (!text) {
+    $('results').replaceChildren();
+    $('search-note').textContent = '';
+    return;
+  }
+  $('search-note').textContent = 'Searching…';
+  try {
+    const { results } = await api('search?q=' + encodeURIComponent(text));
+    if (number !== searchNumber) return;
+    $('results').replaceChildren(...results.map(mod => row(
+      mod,
+      [mod.version, parts(mod), mod.installed && 'installed', mod.teaser],
+      { incompatible: 'Does not work with Fika', unknown: 'Not known to work with Fika' }[mod.fika],
+      mod.installed ? [] : [button('Install', `Install ${mod.name}`, () => plan('install', [mod.id]))])));
+    $('search-note').textContent = results.length ? '' : `No mods for SPT ${status.sptVersion} match "${text}".`;
+    showStatus();
+  } catch (error) {
+    if (number !== searchNumber) return;
+    $('results').replaceChildren();
+    $('search-note').textContent = error.message;
+  }
+}
+
+const plan = (kind, modIds) => confirmPlan(() => api('plan', { kind, modIds }));
+
+// Sends the file with XMLHttpRequest, because fetch cannot tell how far it is. Null if the user cancelled it.
+function sendFile(file) {
+  return new Promise((resolve, reject) => {
+    const request = upload = new XMLHttpRequest();
+    const show = text => {
+      uploadText = text;
+      if (status) showStatus();
+    };
+    request.upload.addEventListener('progress', event =>
+      show(event.loaded < event.total ? `Uploading ${file.name}: ${Math.floor(100 * event.loaded / event.total)}%` : 'Checking…'));
+    // First, because the answer is shown before "loadend" comes.
+    for (const end of ['load', 'error', 'abort']) request.addEventListener(end, () => { upload = null; uploadText = ''; });
+    request.addEventListener('abort', () => resolve(null));
+    request.addEventListener('error', () => reject(new Error('The upload was cut off. Check the connection and try again.')));
+    request.addEventListener('load', () => {
+      if (request.status === 401) {
+        showSignIn();
+        reject(new Error('Sign in again.'));
+      } else if (request.status === 200) resolve(request.response);
+      else reject(new Error(request.response?.message ?? 'Something went wrong.'));
+    });
+    request.open('POST', '/api/upload?name=' + encodeURIComponent(file.name));
+    request.responseType = 'json';
+    request.setRequestHeader('Content-Type', 'application/octet-stream');
+    request.setRequestHeader('X-Manager', '1');
+    request.send(file);
+    show(`Uploading ${file.name}`);
+  });
+}
+
+// Shows what a change involves, and makes it once the user agrees.
+function confirmPlan(ask) {
+  return run(async () => {
+    const number = ++planNumber;
+    const clicked = document.activeElement;
+    let answer;
+    planning = true;
+    if (status) showStatus();
+    try {
+      answer = await ask();
+    } finally {
+      if (number === planNumber) {
+        planning = false;
+        if (status) showStatus();
+        // The button lost the focus while it was disabled.
+        if (document.activeElement === document.body && clicked?.isConnected) clicked.focus();
+      }
+    }
+    if (!answer || number !== planNumber || $('confirm').open) return;
+    const { kind } = answer.changes.at(-1); // What was asked for comes after what it needs.
+    $('confirm').dataset.plan = answer.id;
+    const single = answer.changes.length === 1;
+    $('confirm-title').textContent = single ? `${verbs[kind]} ${answer.changes[0].name}?` : `${verbs[kind]} these mods?`;
+    $('confirm-changes').replaceChildren(...answer.changes.map(change =>
+      el('li', `${verbs[change.kind]} ${change.name}${change.version ? ' ' + change.version : ''}`
+        + (change.adds ? `, with ${change.adds.join(', ')}` : ''))));
+    $('confirm-warnings').replaceChildren(...answer.warnings.map(text => el('li', text)));
+    $('confirm-note').textContent = kind === 'remove'
+      ? 'This also deletes the mod\'s settings. If it has server files, SPT restarts and a backup is made first.'
+      : 'If server mods change, SPT restarts and a backup is made first. Players need the new pack if client mods change.';
+    $('confirm-yes').textContent = verbs[kind];
+    $('confirm').showModal();
+  });
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  const number = ++refreshNumber;
+  const isNewest = () => number === refreshNumber && !$('app').hidden;
+  let trouble = '';
+  try {
+    const answer = await api('status');
+    if (!isNewest()) return;
+    status = answer;
+    showStatus();
+    if ($('message-text').textContent === unreachable) showNotice('message', '');
+    if (status.busy) modsOld = true;
+    else if (modsOld) trouble = await reloadMods();
+    else if (status.state !== fileState) await loadFiles();
+    if (!isNewest()) return;
+    await showLog();
+  } catch (error) {
+    trouble = error.message;
+  }
+  if (!isNewest()) return;
+  showNotice('offline', trouble);
+  timer = setTimeout(refresh, 3000);
+}
+
+// Returns what went wrong, so that the log is still shown then. The next poll tries again.
+async function reloadMods() {
+  modsOld = false; // First, because a change may begin meanwhile.
+  try {
+    await loadMods();
+    await loadFiles();
+  } catch (error) {
+    modsOld = true;
+    return error.message;
+  }
+  if ($('results').children.length) await search();
+  return '';
+}
+
+async function showLog() {
+  const { lines } = await api('log');
+  const log = $('log');
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  setText('log', lines.join('\n'));
+  if (atEnd) log.scrollTop = log.scrollHeight;
+}
+
+// Loads the mods again in any case: a quick change can be over before the next poll, and one can begin although its
+// answer was lost.
+async function begin(path, body) {
+  dismissed = null;
+  try {
+    await api(path, body);
+  } catch (error) {
+    modsOld = true;
+    refresh(); // Not awaited, so that the error shows at once.
+    throw error;
+  }
+  modsOld = true;
+  await refresh();
+}
+
+$('signin-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  $('signin-error').textContent = '';
+  try {
+    await api('login', { password: $('password').value });
+    $('password').value = '';
+    status = null;
+    modsOld = true;
+    await showApp();
+  } catch (error) {
+    $('signin-error').textContent = error.message;
+  }
+});
+
+for (const action of ['start', 'stop', 'restart']) {
+  $(action).addEventListener('click', () => run(async () => {
+    $(action).disabled = true;
+    try {
+      await api('server/' + action, {});
+    } finally {
+      await refresh();
+    }
+  }));
+}
+
+$('signout').addEventListener('click', () => run(async () => { await api('logout', {}); showSignIn(); }));
+$('fika-retry').addEventListener('click', () => run(() => begin('fika/retry', {})));
+$('update-all').addEventListener('click', () => plan('update', mods.filter(mod => mod.update).flatMap(mod => mod.ids)));
+$('search-form').addEventListener('submit', search);
+$('upload').addEventListener('click', () => {
+  if (upload) upload.abort();
+  else $('upload-file').click();
+});
+$('upload-file').addEventListener('change', () => {
+  const [file] = $('upload-file').files;
+  $('upload-file').value = ''; // So that the same file can be chosen again.
+  if (!file) return;
+  confirmPlan(async () => {
+    if (file.size > largestUpload) throw new Error('The file is over 1 GB.');
+    return sendFile(file);
+  });
+});
+$('file-filter').addEventListener('input', showFiles);
+$('file').addEventListener('change', chooseFile);
+$('file-save').addEventListener('click', () => changeFile('save', 'Saved.'));
+$('file-undo').addEventListener('click', () => { if (mayDiscard()) changeFile('undo', 'The last save is undone.'); });
+$('file-close').addEventListener('click', () => {
+  if (!mayDiscard()) return;
+  fileNumber++;
+  showFile(null);
+  $('file').value = '';
+  $('file').focus();
+});
+$('file-restart-now').addEventListener('click', () => {
+  $('file-restart').hidden = true;
+  $('restart').click();
+});
+window.addEventListener('beforeunload', event => { if (unsaved()) event.preventDefault(); });
+$('confirm-no').addEventListener('click', () => $('confirm').close());
+$('confirm-yes').addEventListener('click', () => {
+  $('confirm').close();
+  run(() => begin('apply', { planId: $('confirm').dataset.plan })); // The plan that the dialog showed.
+});
+$('message-close').addEventListener('click', () => showNotice('message', ''));
+$('last-error-close').addEventListener('click', () => {
+  dismissed = status?.lastError;
+  showNotice('last-error', '');
+});
+
+$('copy').addEventListener('click', async () => {
+  const link = new URL($('pack').getAttribute('href'), location.href).href;
+  // Browsers only allow copying from a script over HTTPS, so on plain HTTP the link is shown to copy by hand.
+  try {
+    await navigator.clipboard.writeText(link);
+    $('link').textContent = 'Link copied. Anyone with it can download the pack.';
+  } catch {
+    $('link').replaceChildren('Copy this link: ', el('code', link));
+  }
+  $('link').hidden = false;
+});
+$('local-link').hidden = !/^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
+
+showApp();

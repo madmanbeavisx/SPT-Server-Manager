@@ -1,0 +1,189 @@
+# SPT Server Manager
+
+One Linux container with an SPT 5.0 server, [Fika](https://sp-mod.com/mod/2357/project-fika-server) to play together, and a web page to start and stop the server and install mods from the [Forge](https://sp-mod.com).
+
+This is an unofficial project. It is not made or supported by the SPT, Fika or Forge teams, so please report problems with it here and not to them.
+
+## Start
+
+You need 64-bit Linux on an Intel or AMD processor, with Docker and Docker Compose, about 5 GB of disk space and 2 GB of free memory. More mods need more. For a Windows PC, read [On Windows](#on-windows) first.
+
+1. Download this project, and open a terminal in its folder. Then open `compose.yaml` and change two values:
+   - `MANAGER_PASSWORD`: a long password for the web page. Keep the quotes, and use only letters and digits. The container does not start with the example password.
+   - `SPT_BACKEND_IP`: the address players use to reach this computer, such as `192.168.1.20`.
+2. Check that `PUID` and `PGID` match your user (`id -u` and `id -g` show the numbers). They cannot be 0, 900 or 901.
+3. Start it. The first build downloads about 2 GB.
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+4. Open `http://<address>:8080` and sign in. The first start downloads Fika and then starts SPT. If the download fails, SPT stays stopped and the page has a button to try again.
+
+If the page does not open, `docker compose logs` says why.
+
+## On Windows
+
+Windows 10 and 11 can run it with Docker Desktop. **Windows Server cannot**, because Docker Desktop does not support it: use a Linux virtual machine there, for example in Hyper-V.
+
+Folders from Windows do not keep the file rights that the manager needs, so let Docker keep the data itself. Before the first start, make a file `compose.override.yaml` next to `compose.yaml`:
+
+```yaml
+services:
+  spt:
+    volumes:
+      - spt-user:/opt/spt/user
+      - spt-manager:/data
+volumes:
+  spt-user:
+  spt-manager:
+```
+
+There is then no `data` folder, so the parts of this page about it do not apply. `docker compose down -v` deletes these volumes, **with all profiles and mods**.
+
+## Play
+
+Every player needs their own working SPT 5.0.0 on a Windows PC.
+
+1. On the page, click **Copy link** under "For your friends" and send the link to them. Anyone with the link can download the pack, so do not post it in public.
+2. They extract the zip into their SPT folder, the one with `EscapeFromTarkov.exe`.
+3. If the zip has a `REMOVE-THESE-FILES.txt`, they delete the files it lists.
+4. They set the server address in the SPT launcher to `https://<address>:6969`.
+
+Do this again whenever client mods change. Everyone needs the same mods.
+
+The container does not run the raids. The player who starts a raid hosts it on their own PC.
+
+## Ports
+
+| Port | Where | For |
+|---|---|---|
+| 6969 TCP | this server | SPT and Fika. Players need it. |
+| 8080 TCP | this server | The manager's page and the player pack. Keep it in your own network. |
+| 25565 UDP | the PC that hosts a raid | Fika's default port for raids. Set in Fika's settings in the game. |
+
+To use another port for the page, change the **left** number in `compose.yaml`, for example `"8081:8080"`, and run `docker compose up -d`.
+
+**Do not open 8080 to the internet.** The page uses plain HTTP, so others on the way could read your password. The same goes for 6969 if you can avoid it. For friends elsewhere, use a VPN such as WireGuard or Tailscale: then nobody has to open ports, and the pack link works too.
+
+**On a rented server**, do not rely on `ufw`: ports that Docker opens usually bypass it. Use the provider's own firewall, and check from outside that 8080 is closed.
+
+## Mods
+
+- Installing, updating or removing a **server mod** restarts SPT. The manager first backs up all profiles and server mods. If SPT does not come back within 3 minutes, or does not accept a mod and so would run without any, it puts the previous mods back.
+- A **client mod** only changes the player pack. SPT keeps running.
+- Server mods are programs. They can read and change everything SPT can, including profiles. **Only install mods you trust.**
+- Removing a mod also deletes its settings.
+- **Mods that are not on the Forge:** click **Upload a mod** and choose a zip or 7z of up to 1 GB. Inside, it must have `user/mods/…`, `SPT_Runtime/user/mods/…` or `BepInEx/…`, because that is how the manager knows where the files go. Loose DLLs are refused.
+  - The upload gets the same backup, undo and place in the player pack as a mod from the Forge.
+  - For a new version, upload it again. If it has a folder in common with a mod you uploaded before, it updates that one and keeps the settings you changed in its server files.
+  - The manager cannot check uploads for updates, needed mods, or whether they work with SPT 5.0 and Fika.
+- You can also copy a mod into `data/spt/mods` yourself. Restart SPT afterwards to load it. The page lists it as "added by hand" and never changes it. There is no backup or undo for it, and it is not in the player pack.
+- **Sync mods such as NarcoNet:** upload NarcoNet like any other mod. It then sends the client mods you install on the page to players, and a change reaches them the next time they start the game. Every player installs NarcoNet once from the player pack.
+  - Unless a player turns off "Delete Removed Files", NarcoNet also **deletes client mods that are not on your server** from their game, including ones they added themselves.
+  - The manager keeps these files in `/opt/BepInEx` inside the container and replaces whatever else is put there.
+- Mods that put files anywhere but `user/mods` and `BepInEx` are not fully supported.
+
+## Edit files
+
+Under **Edit files** you can change settings files on the page: those of server mods (also ones you added by hand), of client mods, and SPT's own. It opens text files of up to 1 MB, such as `.json`, `.yaml`, `.ini`, `.cfg` and `.txt`.
+
+- JSON and YAML with a typing mistake are not saved, and the page says which line to look at.
+- **Undo last save** puts the previous version back. Click it again to take that back.
+- SPT reads its files when it starts, so click **Restart SPT** afterwards. The page never does that by itself, because it ends a running raid.
+- Players get a changed client mod file with the new player pack, or from a sync mod.
+- Updating a mod keeps the files you changed. Removing it deletes them.
+- Player profiles, `http.json` (the manager sets it) and programs cannot be edited here.
+
+## SPT's own panel
+
+The page links to SPT's panel on port 6969, for game settings and profiles, and shows the first password. Your browser warns about the certificate because SPT makes its own. The manager keeps the settings you change there, also when you update.
+
+Sign out of the manager before you open SPT's panel. Browsers send cookies to every port of the same address, so a malicious server mod could otherwise use your sign-in.
+
+## Backups
+
+| Folder | Holds |
+|---|---|
+| `data/spt/profiles` | the players' profiles |
+| `data/spt/mods` | server mods |
+| `data/manager/backups` | the last 10 backups, one from before each server mod change |
+
+These backups are only made when server mods change. For your own, stop the container and copy the whole `data` folder as root, so that the owners stay the same:
+
+```bash
+docker compose stop
+sudo cp -a data data-copy
+docker compose start
+```
+
+The manager never puts old profiles back by itself. To do it yourself:
+
+```bash
+docker compose stop
+sudo ls data/manager/backups
+sudo cp data/manager/backups/<date>/profiles/<profile>.json data/spt/profiles/
+docker compose start
+```
+
+## Move to another computer
+
+Everything is in this folder. Stop SPT and pack the folder as root, so that the owners stay the same:
+
+```bash
+docker compose stop
+sudo tar czf ../spt-move.tgz --numeric-owner -C .. "$(basename "$PWD")"
+```
+
+Copy `spt-move.tgz` to the other Linux computer, and there:
+
+```bash
+sudo tar xzpf spt-move.tgz --numeric-owner
+cd SPT-Server-Manager # or what the folder was called
+docker compose up -d --build
+```
+
+Players then need the new address in their launcher. Leave the old server stopped, or progress is split between the two. The file contains your password and the profiles, so keep it private.
+
+## Update
+
+- **Mods and Fika:** with the buttons on the page. Send players the new pack afterwards.
+- **The manager:** get the new files, then run `docker compose up -d --build`. Everything in `data` stays.
+- **SPT:** the version is fixed in `docker/Dockerfile`. Copy `data` first. Mods for the old version may not work with the new one, and the page marks them. If Fika is not installed yet, the first start gets Fika 3.0.0. For another version, add `FIKA_VERSION: "3.1.0"` under `environment` in `compose.yaml`. Later updates of Fika are made on the page.
+
+## If something goes wrong
+
+- **"Not running properly":** SPT stopped by itself, or could not be stopped. Read the log on the page. You can click Stop, remove the last mod, then click Start.
+- **A mod is listed but does nothing:** SPT skips a mod it cannot read and loads the others. The log says so when SPT starts.
+- **"SPT does not accept one of the mods":** SPT then loads no mods at all, not even Fika. The log names the mod. Remove or update it, then restart SPT.
+- **"The last undo is not finished":** run `docker compose restart`. The manager finishes it before SPT starts.
+- **"Access to the path … is denied":** a mod made a file that the manager cannot read. `docker compose restart` repairs the rights.
+- **The disk is full:** free some space, then run `docker compose restart`.
+- **Too many wrong passwords:** wait a minute. Behind Docker Desktop all visitors share one address, so this blocks everyone.
+- **You forgot the password:** set a new one in `compose.yaml` and run `docker compose up -d`. This signs everyone out.
+
+## Not included
+
+- A dedicated raid host (Fika's headless client). It needs the game itself.
+- HTTPS for the page, several admins, automatic updates, and turning a mod off without removing it.
+
+## Good to know
+
+- Do not mount `user/mods` as a volume of its own. The undo would fail.
+- `data/manager` belongs to user 900 and only that user and root can read it.
+- Use a Linux disk for `data`, and not a folder from Windows (see [On Windows](#on-windows)).
+
+## For developers
+
+- `src/Manager.Core`: Forge client, archives, mod changes and undo, editing files, running SPT. `src/Manager.Web`: API and page. `docker/`: image and scripts.
+- Unit tests: `dotnet test` (.NET 10). Some only run on Linux.
+- Container tests with the real SPT, Fika and Forge, in containers of their own: `docker compose build`, then `node tests/container/smoke.mjs`.
+- The page without SPT: `dotnet run --project src/Manager.Web -- --fake-server` with `ASPNETCORE_ENVIRONMENT=Development`. It needs `MANAGER_PASSWORD`, `SPT_DIR`, `DATA_DIR`, `PRISTINE_CONFIGS` and `SPT_VERSION`.
+
+## Licence
+
+The code in this project is under the [MIT licence](LICENSE.md). It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress) and [YamlDotNet](https://github.com/aaubry/YamlDotNet), which are MIT too.
+
+SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The build downloads SPT, and the manager downloads Fika from the Forge. An image you build contains SPT, so that licence applies if you share the image.
+
+Escape from Tarkov belongs to Battlestate Games. Players need their own copy of the game.

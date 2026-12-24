@@ -1,0 +1,47 @@
+{
+  "success": true,
+  "data": {
+    "2357:3.0.0": [
+      {
+        "id": 5,
+        "guid": "com.example.5",
+        "name": "Library",
+        "slug": "library",
+        "latest_compatible_version": {
+          "id": 50,
+          "version": "2.1.0",
+          "link": "https://sp-mod.com/mod/download/5/x/2.1.0",
+          "content_length": 1048576,
+          "fika_compatibility": "compatible"
+        },
+        "conflict": false,
+        "dependencies": [
+          {
+            "id": 6,
+            "guid": "com.example.6",
+            "name": "Core",
+            "slug": "core",
+            "latest_compatible_version": {
+              "id": 60,
+              "version": "1.0.0",
+              "link": "https://sp-mod.com/mod/download/6/x/1.0.0",
+              "content_length": 1048576,
+              "fika_compatibility": "compatible"
+            },
+            "conflict": true,
+            "dependencies": []
+          }
+        ]
+      },
+      {
+        "id": 7,
+        "guid": "com.example.7",
+        "name": "Missing",
+        "slug": "missing",
+        "latest_compatible_version": null,
+        "conflict": false,
+        "dependencies": []
+      }
+    ]
+  }
+}

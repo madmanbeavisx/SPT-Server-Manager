@@ -1,0 +1,13 @@
+{
+  "success": true,
+  "data": [
+    {
+      "id": 17794,
+      "version": "1.4.9",
+      "link": "https://sp-mod.com/mod/download/164/freecam/1.4.9/33016",
+      "content_length": 7142,
+      "spt_version_constraint": " ~5.0.0",
+      "fika_compatibility": "unknown"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+using Manager.Core.Mods;
+using Manager.Core.Packs;
+using Manager.Core.Server;
+
+namespace Manager.Web;
+
+internal sealed record ManagerStatus(
+    string State, DateTimeOffset? RunningSince, string SptVersion, string? FikaVersion, bool Busy, string? Step,
+    string? LastError, string PanelPassword, string PackCode, bool ModsRejected);
+
+internal interface IStatusReader
+{
+    ManagerStatus Read();
+}
+
+/// <summary>Puts together what the page shows all the time (Facade).</summary>
+internal sealed class StatusReader(
+    IServerProcess server, OperationGate gate, ChangeRunner runner, IFikaSetup fika, SptSettings spt, IPlayerPack pack,
+    ManagerSettings settings, UserText text) : IStatusReader
+{
+    private volatile Tuple<string?>? _fika;
+
+    public ManagerStatus Read()
+    {
+        var operation = gate.Current is { IsChange: true } change ? change : null;
+        var error = gate.LastError;
+        try
+        {
+            // The list is left alone while a change works on it.
+            if (operation is null || _fika is null) _fika = Tuple.Create(fika.InstalledVersion());
+        }
+        catch (InvalidDataException e)
+        {
+            _fika = Tuple.Create<string?>(null);
+            error ??= text.Clean(e.Message);
+        }
+        return new ManagerStatus(
+            server.State.ToString().ToLowerInvariant(), server.RunningSince, settings.SptVersion, _fika.Item1,
+            operation is not null, operation is null ? null : runner.Step ?? operation.Step,
+            error, spt.PanelStartPassword, pack.Code, server.ModsRejected);
+    }
+}

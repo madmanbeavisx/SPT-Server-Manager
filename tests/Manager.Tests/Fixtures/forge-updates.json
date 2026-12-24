@@ -1,0 +1,81 @@
+{
+  "success": true,
+  "data": {
+    "spt_version": "5.0.0",
+    "updates": [
+      {
+        "current_version": {
+          "id": 14362,
+          "mod_id": 164,
+          "guid": "com.terkoiz.freecam",
+          "name": "Freecam",
+          "slug": "freecam",
+          "version": "1.4.8"
+        },
+        "recommended_version": {
+          "id": 17794,
+          "version": "1.4.9",
+          "link": "https://sp-mod.com/mod/download/164/freecam/1.4.9/33016",
+          "content_length": 7142,
+          "fika_compatibility": "unknown",
+          "spt_versions": [
+            "5.0.0"
+          ]
+        },
+        "update_reason": "newer_version_available"
+      }
+    ],
+    "blocked_updates": [
+      {
+        "current_version": {
+          "id": 99,
+          "mod_id": 20,
+          "guid": "com.example.blocked",
+          "name": "Blocked Mod",
+          "version": "2.0.0"
+        },
+        "latest_version": {
+          "id": 105,
+          "version": "3.0.0",
+          "spt_versions": [
+            "5.0.0"
+          ]
+        },
+        "block_reason": "dependency_constraint_violation",
+        "blocking_mods": [
+          {
+            "mod_id": 15,
+            "mod_guid": "com.example.dependent",
+            "mod_name": "Dependent Mod",
+            "current_version": "1.0.0",
+            "constraint": "^2.0.0",
+            "incompatible_with": "3.0.0"
+          }
+        ]
+      }
+    ],
+    "up_to_date": [
+      {
+        "id": 17851,
+        "mod_id": 2357,
+        "guid": "fika",
+        "name": "Project Fika - Server",
+        "version": "3.0.0",
+        "spt_versions": [
+          "5.0.0"
+        ]
+      }
+    ],
+    "incompatible_with_spt": [
+      {
+        "id": 150,
+        "mod_id": 30,
+        "guid": "com.example.old",
+        "name": "Old Mod",
+        "version": "1.0.0",
+        "reason": "no_version_for_spt",
+        "latest_compatible_version": null
+      }
+    ]
+  }
+}
