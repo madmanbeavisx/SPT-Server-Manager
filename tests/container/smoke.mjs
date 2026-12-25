@@ -1,6 +1,7 @@
 // Tries the container image with the real SPT, Fika and Forge.
 //
-//   docker compose build                               builds the image that is tested
+//   docker compose -f compose.yaml -f compose.build.yaml build
+//                                                      builds the image that is tested
 //   node tests/container/smoke.mjs [--only <scenario>]
 //
 // Every scenario has its own container and its own named volumes. Folders of this computer are not used, because
@@ -750,7 +751,7 @@ async function main() {
     return 2;
   }
   if ((await docker(['image', 'inspect', image], { mayFail: true })).code !== 0) {
-    console.error(`FAIL  There is no image ${image}. Build it first: docker compose build`);
+    console.error(`FAIL  There is no image ${image}. Build it first: docker compose -f compose.yaml -f compose.build.yaml build`);
     return 1;
   }
 

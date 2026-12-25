@@ -29,6 +29,7 @@ RUN mkdir -p /opt/manager /data && cp -r /opt/spt/SPT_Data/configs /opt/manager/
 
 COPY --chmod=0755 docker/entrypoint.sh docker/spt-ctl /usr/local/bin/
 COPY --from=build /app /opt/manager/app
+COPY LICENSE.md docker/NOTICE.txt /opt/manager/
 WORKDIR /opt/manager/app
 
 # NarcoNet and other sync mods look for client mods here. entrypoint.sh makes the folder.
@@ -36,6 +37,10 @@ ENV SERVED_CLIENT_DIR=/opt/BepInEx
 
 # Cleared, because the manager sets its own port and would write a warning about this one.
 ENV ASPNETCORE_HTTP_PORTS=
+
+LABEL org.opencontainers.image.title="SPT Server Manager" \
+      org.opencontainers.image.source="https://github.com/madmanbeavisx/SPT-Server-Manager" \
+      org.opencontainers.image.licenses="MIT AND CC-BY-NC-SA-4.0"
 
 EXPOSE 6969 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \

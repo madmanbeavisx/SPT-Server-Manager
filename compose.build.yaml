@@ -1,0 +1,8 @@
+# Builds the image from the files here instead of downloading it:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+services:
+  spt:
+    image: spt-server-manager:local
+    build:
+      context: .
+      dockerfile: docker/Dockerfile

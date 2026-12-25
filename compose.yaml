@@ -1,10 +1,7 @@
-# SPT Server Manager. Start it with: docker compose up -d --build
+# SPT Server Manager. Start it with: docker compose up -d
 services:
   spt:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
-    image: spt-server-manager:local
+    image: ghcr.io/madmanbeavisx/spt-server-manager:1
     platform: linux/amd64
     ports:
       - "6969:6969" # SPT and Fika. Players connect here.

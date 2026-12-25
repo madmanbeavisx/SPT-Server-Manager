@@ -8,14 +8,14 @@ This is an unofficial project. It is not made or supported by the SPT, Fika or F
 
 You need 64-bit Linux on an Intel or AMD processor, with Docker and Docker Compose, about 5 GB of disk space and 2 GB of free memory. More mods need more. For a Windows PC, read [On Windows](#on-windows) first.
 
-1. Download this project, and open a terminal in its folder. Then open `compose.yaml` and change two values:
+1. Make a folder, put [`compose.yaml`](compose.yaml) in it, and open a terminal there. Then open the file and change two values:
    - `MANAGER_PASSWORD`: a long password for the web page. Keep the quotes, and use only letters and digits. The container does not start with the example password.
    - `SPT_BACKEND_IP`: the address players use to reach this computer, such as `192.168.1.20`.
 2. Check that `PUID` and `PGID` match your user (`id -u` and `id -g` show the numbers). They cannot be 0, 900 or 901.
-3. Start it. The first build downloads about 2 GB.
+3. Start it. This first downloads the image.
 
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
 
 4. Open `http://<address>:8080` and sign in. The first start downloads Fika and then starts SPT. If the download fails, SPT stays stopped and the page has a button to try again.
@@ -84,6 +84,17 @@ To use another port for the page, change the **left** number in `compose.yaml`, 
   - The manager keeps these files in `/opt/BepInEx` inside the container and replaces whatever else is put there.
 - Mods that put files anywhere but `user/mods` and `BepInEx` are not fully supported.
 
+## NarcoNet
+
+If NarcoNet is installed, the page has a section for what it sends. SPT uses changes after a restart.
+
+- For each client mod: **Everyone** gets it, **Players choose** (it is on at first), or **Don't send**. Clear **On headless** for mods that Fika headless clients do not need.
+- **Also send** is for other files, such as the settings of a mod. A folder is made the same as on the server, so players lose what else is in it.
+- **Never send** and **Not on headless** take files, folders and patterns such as `**/*.log`.
+- Players who already have a mod keep it when you choose **Don't send**.
+- **Never send does not make a file secret.** Someone who knows its name can still download it from NarcoNet if a folder above it is in the settings, even one that is off. NarcoNet's own settings list `user/mods`, so this includes the settings of server mods. Remove `SPT_Runtime/user/mods` under **Also send** if you do not send server mods.
+- Only the lines you change are touched in NarcoNet's `config.yaml`, so your comments stay. You can still change the file under **Edit files**, which is the only way if it is JSON.
+
 ## Edit files
 
 Under **Edit files** you can change settings files on the page: those of server mods (also ones you added by hand), of client mods, and SPT's own. It opens text files of up to 1 MB, such as `.json`, `.yaml`, `.ini`, `.cfg` and `.txt`.
@@ -140,7 +151,7 @@ Copy `spt-move.tgz` to the other Linux computer, and there:
 ```bash
 sudo tar xzpf spt-move.tgz --numeric-owner
 cd SPT-Server-Manager # or what the folder was called
-docker compose up -d --build
+docker compose up -d
 ```
 
 Players then need the new address in their launcher. Leave the old server stopped, or progress is split between the two. The file contains your password and the profiles, so keep it private.
@@ -148,8 +159,9 @@ Players then need the new address in their launcher. Leave the old server stoppe
 ## Update
 
 - **Mods and Fika:** with the buttons on the page. Send players the new pack afterwards.
-- **The manager:** get the new files, then run `docker compose up -d --build`. Everything in `data` stays.
-- **SPT:** the version is fixed in `docker/Dockerfile`. Copy `data` first. Mods for the old version may not work with the new one, and the page marks them. If Fika is not installed yet, the first start gets Fika 3.0.0. For another version, add `FIKA_VERSION: "3.1.0"` under `environment` in `compose.yaml`. Later updates of Fika are made on the page.
+- **The manager:** run `docker compose pull`, then `docker compose up -d`. This restarts SPT. Everything in `data` stays.
+  - **From 1.0**, once: in `compose.yaml`, replace the four lines from `build:` to `image: spt-server-manager:local` with `image: ghcr.io/madmanbeavisx/spt-server-manager:1`. Keep everything else, then do the same as above.
+- **SPT:** a new version comes with a new version of the manager. Copy `data` first. Mods for the old version may not work with the new one, and the page marks them. If Fika is not installed yet, the first start gets Fika 3.0.0. For another version, add `FIKA_VERSION: "3.1.0"` under `environment` in `compose.yaml`. Later updates of Fika are made on the page.
 
 ## If something goes wrong
 
@@ -177,13 +189,15 @@ Players then need the new address in their launcher. Leave the old server stoppe
 
 - `src/Manager.Core`: Forge client, archives, mod changes and undo, editing files, running SPT. `src/Manager.Web`: API and page. `docker/`: image and scripts.
 - Unit tests: `dotnet test` (.NET 10). Some only run on Linux.
-- Container tests with the real SPT, Fika and Forge, in containers of their own: `docker compose build`, then `node tests/container/smoke.mjs`.
+- Container tests with the real SPT, Fika and Forge, in containers of their own: `docker compose -f compose.yaml -f compose.build.yaml build`, then `node tests/container/smoke.mjs`.
+- To run your own build, use the same two files with `up -d --build`. The version of SPT is set in `docker/Dockerfile`.
+- Pushing a tag such as `v1.1.0` publishes the image.
 - The page without SPT: `dotnet run --project src/Manager.Web -- --fake-server` with `ASPNETCORE_ENVIRONMENT=Development`. It needs `MANAGER_PASSWORD`, `SPT_DIR`, `DATA_DIR`, `PRISTINE_CONFIGS` and `SPT_VERSION`.
 
 ## Licence
 
 The code in this project is under the [MIT licence](LICENSE.md). It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress) and [YamlDotNet](https://github.com/aaubry/YamlDotNet), which are MIT too.
 
-SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The build downloads SPT, and the manager downloads Fika from the Forge. An image you build contains SPT, so that licence applies if you share the image.
+SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The image contains the SPT server as its team published it, so that licence applies to the image too. The manager downloads Fika from the Forge.
 
 Escape from Tarkov belongs to Battlestate Games. Players need their own copy of the game.

@@ -3,6 +3,7 @@ using Manager.Core.Archives;
 using Manager.Core.Files;
 using Manager.Core.Forge;
 using Manager.Core.Mods;
+using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
 using Manager.Core.Server;
 
@@ -40,6 +41,8 @@ internal static class Services
         services.AddSingleton<IServerControl, ServerControl>();
         services.AddSingleton<IModChanges, ModChanges>();
         services.AddSingleton<IFileEditing, FileEditing>();
+        services.AddSingleton<SyncSettings>();
+        services.AddSingleton<ISyncEditing, SyncEditing>();
         services.AddSingleton<IUpdateChecker, UpdateChecker>();
         services.AddSingleton<IInstalledList, InstalledList>();
         services.AddSingleton<IModSearch, ModSearch>();

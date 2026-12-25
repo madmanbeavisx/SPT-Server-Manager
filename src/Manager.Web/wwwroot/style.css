@@ -42,6 +42,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .about p { margin: 0; font-size: .9rem; }
 .upload { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; margin-top: 1rem; }
 .name { font-weight: 600; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .muted { color: var(--muted); }
 .warn, .warnings { color: var(--wait); }
 .error { color: var(--bad); margin: 0; }
@@ -62,6 +63,29 @@ code { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; 
 #file-name { overflow-wrap: anywhere; }
 #file-text { display: block; width: 100%; height: 26rem; resize: vertical; margin-bottom: .75rem; padding: .6rem; border: 1px solid var(--muted); border-radius: 6px; background: var(--page); color: var(--text); font: .85rem/1.45 ui-monospace, Consolas, monospace; tab-size: 4; }
 #log { margin: 0; height: 20rem; overflow: auto; font: .8rem/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#sync-mods > li { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--line); }
+#sync-mods select { width: auto; }
+#sync-mods label, #picker-files label { display: inline-flex; gap: .4rem; align-items: center; min-width: 0; }
+#sync > p, #sync details { margin: 0 0 .75rem; }
+#sync-settings > button { margin: 0; }
+input[type=checkbox] { width: 1.1rem; min-height: 0; height: 1.1rem; margin: 0; flex: none; accent-color: var(--accent); }
+details { border-top: 1px solid var(--line); padding-top: .75rem; }
+summary { cursor: pointer; font-weight: 600; }
+summary .muted { font-weight: 400; }
+details > p { margin-top: .5rem; }
+.paths { max-height: 18rem; overflow: auto; margin-bottom: .75rem; }
+.paths li { display: flex; gap: .75rem; justify-content: space-between; align-items: center; min-height: 2.5rem; }
+.paths span { min-width: 0; overflow-wrap: anywhere; }
+.paths button { flex: none; }
+#picker-way { display: flex; flex-wrap: wrap; align-items: center; margin-bottom: .5rem; }
+#picker-way button { min-height: 2rem; padding: .1rem .4rem; }
+#picker-files { list-style: none; padding: 0 .6rem; height: 16rem; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
+#picker-files:empty { display: block; }
+#picker-files li { display: flex; gap: .5rem; justify-content: space-between; align-items: center; min-height: 2.5rem; }
+#picker-files button { flex: none; min-height: 2rem; }
+#picker-typing { margin-bottom: .75rem; }
+#picker-typing p { margin: .25rem 0 0; font-size: .9rem; }
+#picker > .error:not(:empty) { margin-bottom: .75rem; }
 dialog { width: min(32rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; background: var(--card); color: var(--text); overflow-wrap: anywhere; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog ul { list-style: disc; padding-left: 1.2rem; margin-bottom: .75rem; }

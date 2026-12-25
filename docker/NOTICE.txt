@@ -1,0 +1,11 @@
+This image contains:
+
+SPT Server Manager, https://github.com/madmanbeavisx/SPT-Server-Manager
+  Under the MIT licence, see LICENSE.md next to this file. It uses SharpCompress and YamlDotNet, also MIT.
+
+The SPT server, https://github.com/sp-tushonka/server-csharp
+  By the SPT team, unchanged from their image ghcr.io/sp-tushonka/server-csharp.
+  Under CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/. Commercial use is not allowed.
+
+This is an unofficial project. It is not made or supported by the SPT, Fika or Forge teams. Fika is not in the image:
+the manager downloads it from the Forge. Escape from Tarkov belongs to Battlestate Games.

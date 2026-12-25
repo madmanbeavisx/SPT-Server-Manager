@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- New: settings for NarcoNet on the page, if it is installed. Choose for each client mod whether everyone gets it, players choose, or it is not sent, and whether Fika headless clients get it. Add other files, folders and patterns with a file picker.
+- The image can now be downloaded, so nothing has to be built. To change over from 1.0, see "Update" in the readme.
 
 ## 1.0.1
 

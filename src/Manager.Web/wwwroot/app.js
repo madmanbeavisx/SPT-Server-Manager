@@ -23,6 +23,10 @@ let fileNumber = 0;
 
 let fileGroups = [];
 let openFile = null; // As the server last sent it, so its text tells whether there are unsaved changes.
+let sync = null; // NarcoNet's settings as the server last sent them.
+let syncNumber = 0;
+let picker = null; // The list to add to, the open folder and what is ticked.
+
 let fileState = null; // SPT's state when the files were listed. Mods can make new ones when SPT starts.
 
 // Text from the Forge and from SPT only ever goes in as text, never as HTML.
@@ -86,6 +90,7 @@ function showSignIn() {
   planning = false;
   upload?.abort();
   if ($('confirm').open) $('confirm').close();
+  if ($('picker').open) $('picker').close();
   $('app').hidden = true;
   $('signin').hidden = false;
   $('password').focus();
@@ -117,7 +122,7 @@ function showStatus() {
   $('panel').href = `https://${location.hostname}:6969/`;
   $('panel-password').textContent = status.panelPassword;
   $('pack').href = `/pack/${status.packCode}`;
-  for (const node of document.querySelectorAll('[data-change]')) node.disabled = busy || planning;
+  for (const node of document.querySelectorAll('[data-change]')) node.disabled = busy || planning || 'locked' in node.dataset;
   $('upload').textContent = upload ? 'Cancel the upload' : 'Upload a mod';
   $('upload').disabled = !upload && (busy || planning);
   if (!status.lastError) dismissed = null;
@@ -182,6 +187,7 @@ async function loadFiles() {
   fileState = status?.state ?? null;
   fileGroups = (await api('files')).groups;
   showFiles();
+  await loadSync();
 }
 
 function showFiles() {
@@ -257,6 +263,7 @@ async function changeFile(action, note) {
     const typed = $('file-text').value; // Something may have been typed meanwhile.
     showFile(file, file.trouble ? '' : note);
     if (typed !== sent) $('file-text').value = typed;
+    if (sync?.installed) loadSync().catch(() => {}); // It may be NarcoNet's file. The next load tries again.
     if (file.trouble) return;
     if (path.startsWith('client/')) setText('file-note', `${note} Players get it with the new player pack, or from your sync mod.`);
     else if (status?.state === 'running') $('file-restart').hidden = false;
@@ -326,6 +333,184 @@ function sendFile(file) {
 }
 
 // Shows what a change involves, and makes it once the user agrees.
+// ---- NarcoNet ----
+
+const syncLists = {
+  send: { title: 'Also send', add: 'What should players also get?' },
+  never: { title: 'Never send', add: 'What should not be sent?' },
+  headless: { title: 'Not on headless', add: 'What should headless clients not get?' },
+};
+const sendings = { everyone: 'Everyone', choice: 'Players choose', never: "Don't send" };
+
+async function loadSync() {
+  const number = ++syncNumber;
+  const answer = await api('sync');
+  if (number === syncNumber) showSync(answer);
+}
+
+function showSync(answer) {
+  sync = answer;
+  $('sync').hidden = !sync.installed;
+  setText('sync-error', sync.trouble ?? '');
+  $('sync-settings').hidden = !sync.mods;
+  if (!sync.mods) return;
+  const focus = document.activeElement?.dataset.key; // The rows are made anew.
+  $('sync-mods').replaceChildren(...sync.mods.map(syncRow));
+  for (const list of Object.keys(syncLists)) {
+    $(`sync-${list}-count`).textContent = `(${sync[list].length})`;
+    $('sync-' + list).replaceChildren(...sync[list].map(entry => {
+      const item = el('li');
+      const about = el('span', entry.path);
+      const note = entry.lock ?? entry.note;
+      if (note) about.append(' ', el('span', `(${note})`, 'muted'));
+      item.append(about);
+      if (!entry.lock) item.append(button('Remove', `Remove ${entry.path} from ${syncLists[list].title}`,
+        () => changeSync({ action: 'remove', list, paths: [entry.path] })));
+      return item;
+    }));
+  }
+  $('sync-undo').hidden = !sync.canUndo;
+  if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+  if (status) showStatus();
+}
+
+function syncRow(mod) {
+  const item = el('li');
+  const about = el('div', '', 'about');
+  about.append(el('span', mod.name, 'name'), el('p', mod.paths.join(', '), 'muted'));
+  if (mod.sendingLock) about.append(el('p', mod.sendingLock, 'muted'));
+  else if (mod.headlessLock && mod.sending !== 'never') about.append(el('p', mod.headlessLock, 'muted'));
+
+  const select = el('select');
+  select.setAttribute('aria-label', `Who gets ${mod.name}`);
+  if (!mod.sending) select.append(new Option('Only partly sent', ''));
+  select.append(...Object.entries(sendings).map(([value, text]) => new Option(text, value)));
+  select.value = mod.sending ?? '';
+  control(select, 'sending ' + mod.id, mod.sendingLock);
+  select.addEventListener('change', () => changeSync({ action: 'sending', mod: mod.id, value: select.value }));
+
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = mod.headless;
+  control(box, 'headless ' + mod.id, mod.headlessLock);
+  box.addEventListener('change', () => changeSync({ action: 'headless', mod: mod.id, value: box.checked ? 'on' : 'off' }));
+  const label = el('label');
+  label.append(box, 'On headless', el('span', ` for ${mod.name}`, 'unseen'));
+  item.append(about, select, label);
+  return item;
+}
+
+function control(node, key, lock) {
+  node.dataset.key = key;
+  node.dataset.change = '';
+  if (lock) node.dataset.locked = '';
+  if (lock) node.title = lock;
+}
+
+// Saves one change at once. Returns whether that worked.
+async function changeSync(change, errorId = 'sync-error', action = 'change') {
+  const number = ++syncNumber;
+  setText('sync-error', '');
+  setText('sync-note', '');
+  try {
+    const answer = await api('sync/' + action, { version: sync.version, ...change });
+    if (number !== syncNumber) return true;
+    showSync(answer);
+    const note = action === 'undo' ? 'The last change is undone.' : 'Saved.';
+    const running = status?.state === 'running';
+    setText('sync-note', running ? note : `${note} SPT uses it when it starts.`);
+    $('sync-restart').hidden = !running;
+    return true;
+  } catch (error) {
+    // Shows again what is really set, but the error stays.
+    if (!$('app').hidden) await loadSync().catch(() => { if (sync) showSync(sync); });
+    setText(errorId, error.message);
+    return false;
+  }
+}
+
+function openPicker(list) {
+  picker = { list, folder: '', chosen: new Set(), number: 0 };
+  $('picker-title').textContent = syncLists[list].add;
+  $('picker-typing').hidden = list === 'send'; // What is sent has to be on the server.
+  $('picker-text').value = '';
+  setText('picker-error', '');
+  showChosen();
+  $('picker-files').replaceChildren();
+  $('picker').showModal();
+  openFolder('');
+}
+
+async function openFolder(folder) {
+  const number = ++picker.number;
+  setText('picker-error', '');
+  try {
+    const { files } = await api('sync/files?path=' + encodeURIComponent(folder));
+    if (number !== picker.number) return;
+    picker.folder = folder;
+    showWay(folder);
+    $('picker-files').replaceChildren(...(files.length ? files.map(file => pickerRow(file, folder)) : [el('li', 'Nothing here', 'muted')]));
+    $('picker-files').scrollTop = 0;
+  } catch (error) {
+    if (number === picker.number) setText('picker-error', error.message);
+  }
+}
+
+// The folders above, to go back to. The server mods' folder counts as one.
+function showWay(folder) {
+  const top = 'SPT_Runtime/user/mods';
+  const names = !folder ? [] : folder.startsWith(top) ? [top, ...folder.slice(top.length + 1).split('/').filter(Boolean)] : folder.split('/');
+  const steps = [['Files', ''], ...names.map((name, i) => [name, names.slice(0, i + 1).join('/')])];
+  $('picker-way').replaceChildren(...steps.flatMap(([name, path], i) => {
+    const step = el('button', name, 'quiet');
+    step.type = 'button';
+    step.disabled = path === folder;
+    step.addEventListener('click', () => openFolder(path));
+    return i ? ['/', step] : [step];
+  }));
+}
+
+function pickerRow(file, folder) {
+  const item = el('li');
+  const label = el('label');
+  if (folder) {
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = picker.chosen.has(file.path);
+    box.addEventListener('change', () => {
+      if (box.checked) picker.chosen.add(file.path);
+      else picker.chosen.delete(file.path);
+      showChosen();
+    });
+    label.append(box);
+  }
+  label.append(el('span', file.name + (file.folder ? '/' : '')));
+  item.append(label);
+  if (file.folder) {
+    const open = el('button', 'Open');
+    open.type = 'button';
+    open.setAttribute('aria-label', `Open ${file.name}`);
+    open.addEventListener('click', () => openFolder(file.path));
+    item.append(open);
+  }
+  return item;
+}
+
+function showChosen() {
+  const count = picker.chosen.size + ($('picker-text').value.trim() ? 1 : 0);
+  $('picker-add').textContent = count > 1 ? `Add ${count}` : 'Add';
+  $('picker-add').disabled = count === 0;
+}
+
+async function addChosen() {
+  const typed = $('picker-text').value.trim();
+  setText('picker-error', '');
+  $('picker-add').disabled = true;
+  const paths = [...picker.chosen, ...(typed ? [typed] : [])];
+  if (await changeSync({ action: 'add', list: picker.list, paths }, 'picker-error')) $('picker').close();
+  showChosen();
+}
+
 function confirmPlan(ask) {
   return run(async () => {
     const number = ++planNumber;
@@ -478,6 +663,17 @@ $('file-restart-now').addEventListener('click', () => {
   $('file-restart').hidden = true;
   $('restart').click();
 });
+for (const node of document.querySelectorAll('[data-add]')) node.addEventListener('click', () => openPicker(node.dataset.add));
+$('sync-undo').addEventListener('click', () => changeSync({}, 'sync-error', 'undo'));
+$('sync-restart-now').addEventListener('click', () => $('restart').click());
+$('restart').addEventListener('click', () => {
+  $('sync-restart').hidden = true;
+  setText('sync-note', '');
+});
+$('picker-text').addEventListener('input', showChosen);
+$('picker-text').addEventListener('keydown', event => { if (event.key === 'Enter' && !$('picker-add').disabled) addChosen(); });
+$('picker-add').addEventListener('click', addChosen);
+$('picker-cancel').addEventListener('click', () => $('picker').close());
 window.addEventListener('beforeunload', event => { if (unsaved()) event.preventDefault(); });
 $('confirm-no').addEventListener('click', () => $('confirm').close());
 $('confirm-yes').addEventListener('click', () => {

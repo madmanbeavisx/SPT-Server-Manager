@@ -78,6 +78,36 @@
       <p id="link" class="muted" hidden></p>
     </section>
 
+    <section id="sync" hidden>
+      <h2>NarcoNet</h2>
+      <p class="muted">What NarcoNet sends to players when they start the game. SPT uses changes after a restart.</p>
+      <p id="sync-error" class="error" role="alert"></p>
+      <p id="sync-note" class="muted" role="status"></p>
+      <p id="sync-restart" hidden>SPT uses this after a restart, which ends any raid that is running. <button id="sync-restart-now" type="button">Restart SPT</button></p>
+      <div id="sync-settings">
+        <ul id="sync-mods"></ul>
+        <details>
+          <summary>Also send <span id="sync-send-count" class="muted"></span></summary>
+          <p class="muted">Other files and folders for players, such as the settings of a mod. A folder is made the same as on the server, so players lose what else is in it.</p>
+          <ul id="sync-send" class="paths"></ul>
+          <button type="button" data-add="send" data-change>Add file or folder</button>
+        </details>
+        <details>
+          <summary>Never send <span id="sync-never-count" class="muted"></span></summary>
+          <p class="muted">Files and folders that are not sent. Players who already have them keep them. This does not make a file secret.</p>
+          <ul id="sync-never" class="paths"></ul>
+          <button type="button" data-add="never" data-change>Add file or folder</button>
+        </details>
+        <details>
+          <summary>Not on headless <span id="sync-headless-count" class="muted"></span></summary>
+          <p class="muted">What Fika headless clients do not get. NarcoNet comes with a list of common mods.</p>
+          <ul id="sync-headless" class="paths"></ul>
+          <button type="button" data-add="headless" data-change>Add file or folder</button>
+        </details>
+        <button id="sync-undo" type="button" data-change>Undo last change</button>
+      </div>
+    </section>
+
     <section>
       <h2>Edit files</h2>
       <p class="muted">Settings of your mods and of SPT itself.</p>
@@ -122,6 +152,22 @@
   <div class="buttons">
     <button id="confirm-yes" class="main"></button>
     <button id="confirm-no">Cancel</button>
+  </div>
+</dialog>
+
+<dialog id="picker" aria-labelledby="picker-title">
+  <h2 id="picker-title"></h2>
+  <nav id="picker-way" aria-label="Folder"></nav>
+  <ul id="picker-files"></ul>
+  <div id="picker-typing">
+    <label for="picker-text">Or type a path or pattern</label>
+    <input id="picker-text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="**/*.log">
+    <p class="muted"><code>*</code> stands for any name, <code>**</code> also for any folders.</p>
+  </div>
+  <p id="picker-error" class="error" role="alert"></p>
+  <div class="buttons">
+    <button id="picker-add" type="button" class="main">Add</button>
+    <button id="picker-cancel" type="button">Cancel</button>
   </div>
 </dialog>
 </body>

@@ -1,0 +1,392 @@
+# ╔══════════════════════════════════════════════════════════════════════╗
+# ║                    NarcoNet Configuration                            ║
+# ║          Sync mods & plugins from SPT server to clients              ║
+# ╚══════════════════════════════════════════════════════════════════════╝
+#
+# SPT 5.0 Folder Structure:
+#   C:\SPT\                  <- Game root (EscapeFromTarkov.exe)
+#   ├── BepInEx\             <- Client-side mods (synced to clients)
+#   │   ├── plugins\         <- Client plugins
+#   │   ├── patchers\        <- Client patchers
+#   │   └── config\          <- Client configs
+#   └── SPT_Runtime\         <- Server directory
+#       ├── SPT.Server.exe
+#       └── user\mods\       <- Server-side mods
+#
+# NOTE: SPT 4.1 renamed the server directory from 'SPT' to 'SPT_Runtime'.
+#       If you carried a config over from SPT 4.0, update any 'SPT/...'
+#       paths to 'SPT_Runtime/...' — the old ones no longer match anything
+#       and the affected paths will silently sync nothing.
+#
+# NOTE: always write 'SPT_Runtime', including in exclusions, even if your
+#       server's directory is called something else. The official Docker
+#       image installs to /opt/spt, and NarcoNet translates for you — so
+#       one config file works on Windows and in a container alike.
+#       Set NARCONET_SERVER_DIR if you need to override the detection.
+#
+# Path Reference Rules:
+#   - All paths are relative to the game root folder (where EscapeFromTarkov.exe lives)
+#   - Use forward slashes only
+#
+# Examples:
+#   "BepInEx/plugins"           -> C:\SPT\BepInEx\plugins
+#   "SPT_Runtime/user/mods"     -> C:\SPT\SPT_Runtime\user\mods
+#   "BepInEx/config"            -> C:\SPT\BepInEx\config
+
+# ═══════════════════════════════════════════════════════════════════════
+# strictPaths — only does anything on a Linux server
+# ═══════════════════════════════════════════════════════════════════════
+#
+# A Linux filesystem can hold BepInEx/plugins/SAIN/x.json and
+# BepInEx/plugins/sain/x.json at once. No client can: Windows will not
+# keep both in one directory, and NarcoNet compares paths without regard
+# to case everywhere. Usually two mods whose zips spelled a folder
+# differently — on Windows the second extracts into the first.
+#
+# Left false, NarcoNet serves the first by alphabetical order and logs a
+# warning naming both, so you can see what clients get and delete the
+# rest. Set true to refuse to sync until you have cleaned it up.
+#
+# strictPaths: false
+
+# ═══════════════════════════════════════════════════════════════════════
+# upload — install mods from the NarcoNet client instead of scp
+# ═══════════════════════════════════════════════════════════════════════
+#
+# Off by default, and think before turning it on: a mod archive is code
+# that every client which syncs will download and run. Anyone holding the
+# key can do that to everyone who plays here.
+#
+# On the first start after enabling it, NarcoNet generates a key, prints
+# it once and saves it to data/upload-key.txt. Later starts only point at
+# the file. Delete the file to have a new one minted; the old one stops
+# working immediately.
+#
+# maxArchiveSizeMb caps a single upload. Leave it out or set 0 and the
+# only limit is free disk on the server.
+#
+# upload:
+#   enabled: false
+#   maxArchiveSizeMb: 0
+
+syncPaths:
+  # Client-side mods (in game root)
+  - BepInEx/plugins
+  - BepInEx/patchers
+
+  # ── Syncing mod settings (BepInEx/config) ──
+  #
+  # Off by default, because most of what lives there is personal: keybinds,
+  # HUD placement, graphics toggles. Handing everyone the host's copy is
+  # rarely what anyone wants.
+  #
+  # It is worth turning on when a mod only behaves if the whole server
+  # agrees on its settings — bot difficulty, loot tables, raid timers. Two
+  # ways to do it, and the second is almost always the better one.
+  #
+  # NarcoNet's own settings file is never synced either way. It holds each
+  # player's sync-path choices, so sharing it would hand everyone the same
+  # ones. Excluded automatically; you do not need to list it.
+  #
+  # 1. Individual files — recommended. Name only the settings that have to
+  #    match, and every other config stays the player's own:
+  #
+  # - name: "SAIN difficulty"
+  #   path: BepInEx/config/SAIN.cfg
+  #   optional: true          # on by default, but a player may untick it
+  #   restartRequired: true   # BepInEx reads settings once, at startup
+  #
+  # 2. The whole folder — blunt. Every mod's settings become the host's,
+  #    and a player's own edits are replaced on the next sync. Use the
+  #    per-path exclusions to carve out anything personal:
+  #
+  # - name: "Mod settings"
+  #   path: BepInEx/config
+  #   optional: true
+  #   restartRequired: true
+  #   exclusions:
+  #     - BepInEx.cfg                     # BepInEx itself, per-machine
+  #     - com.fika.core.cfg               # Fika, holds per-player values
+  #
+  # Either way: a file you sync and later delete from the server is
+  # removed from clients too, so the mod falls back to its own defaults
+  # rather than keeping the last settings you sent.
+
+  # Server-side mods
+  - name: "(Optional) Server mods"
+    path: SPT_Runtime/user/mods
+    # false = OPT-IN: offered to players, unticked, in the F12 menu. It is
+    # still advertised, so a player can switch it on for themselves; set it
+    # to true to sync it to everyone by default. To withhold a path from
+    # players entirely, comment it out rather than disabling it.
+    #
+    # 'auto' is the third value: on when the path has files behind it on the
+    # server, off when it does not. For a mod you may or may not have.
+    enabled: false
+    optional: false          # If true, on by default but the player may untick it
+    enforced: false          # If true, client cannot opt out via local exclusions
+    silent: false            # If true, updates without showing UI
+    restartRequired: false   # If true, prompts client to restart after update
+    # A sync path may carry its own exclusions. Each one gets the path put in
+    # front of it, so 'NarcoNet-Server/data' here means
+    # 'SPT_Runtime/user/mods/NarcoNet-Server/data'. Wildcards keep their
+    # usual meaning below that point: '**/logs' matches a 'logs' folder at
+    # any depth under SPT_Runtime/user/mods — mod1/logs, mod1/src/logs — and
+    # a 'logs' anywhere else, such as BepInEx/plugins/mod1/logs, is left
+    # alone. Identical to writing the full pattern in the 'exclusions'
+    # section further down; it just stays next to the path it belongs to.
+    #
+    # An entry names a path and covers everything under it, so 'SomeMod'
+    # leaves a sibling 'SomeModExtras' alone. Write 'SomeMod*' for that.
+    exclusions:
+      # NarcoNet's own diagnostic dump and config backups. Regenerated
+      # constantly, so without this every client re-downloads them forever.
+      # NarcoNet excludes these itself, under whatever name the mod folder
+      # actually has — the entries are here to be seen, not to be needed.
+      - NarcoNet-Server/data
+      - NarcoNet-Server/config.*.bak
+# Exclusions prevent specific files/patterns from being synced
+#
+# Glob Pattern Examples:
+#   **/*.log           - All .log files in any subdirectory
+#   **/cache           - All 'cache' folders anywhere
+#   **/node_modules    - All 'node_modules' folders (recursive)
+#   SPT_Runtime/user/mods/*/logs - 'logs' folder in any immediate subdirectory
+#   **/*.{js,map}      - All .js and .map files anywhere
+#   mod-name/**        - Everything inside 'mod-name' folder
+#
+# Special Characters:
+#   *    - Matches any characters except /
+#   **   - Matches any characters including / (recursive)
+#   ?    - Matches exactly one character
+#   [abc] - Matches any character in brackets
+#   {a,b} - Matches any pattern in braces
+#
+# All paths are relative to the game root folder
+#
+# An entry names a path and covers everything under it. 'BepInEx/plugins/SomeMod'
+# is that folder and its contents; a sibling named 'SomeModExtras' is a
+# different folder and still syncs. Write 'BepInEx/plugins/SomeMod*' to cover
+# every name starting with 'SomeMod', and keep both entries to cover both.
+exclusions:
+  # SPT Core (never sync)
+  - BepInEx/plugins/sptushonka
+  - BepInEx/patchers/sptushonka-prepatch.dll
+  # NarcoNet's own plugin. Excluded, so clients update it
+  # themselves. Comment out to push updates from the server —
+  # that needs a copy here, and without one NarcoNet puts the
+  # exclusion back so clients never lose what they sync with.
+  - BepInEx/plugins/MadManBeavis-NarcoNet
+
+  # sain auto generates those files and modifies them
+  - BepInEx/plugins/SAIN/BotTypes.json
+  - BepInEx/plugins/SAIN/EditorDefaults.json
+  - BepInEx/plugins/SAIN/Presets/ConfigSettings.json
+  - BepInEx/plugins/SAIN/Default Bot Config Values/Santa Claus.json
+
+  # Fika Headless
+  - BepInEx/plugins/Fika/Fika.Headless*
+  - BepInEx/plugins/Fika/LICENSE-HEADLESS*
+
+  # Common client mod data folders
+  - BepInEx/plugins/DrakiaXYZ-QuestTracker/config/*
+  - BepInEx/plugins/DanW-SPTQuestingBots/log
+  - BepInEx/plugins/kmyuhkyuk-EFTApi/cache
+
+  # Common server mod data folders
+  - SPT_Runtime/user/mods/SPT-Realism/ProfileBackups
+  - SPT_Runtime/user/mods/fika-server/types
+  - SPT_Runtime/user/mods/fika-server/cache
+  - SPT_Runtime/user/mods/zzDrakiaXYZ-LiveFleaPrices/config
+  - SPT_Runtime/user/mods/ExpandedTaskText/src/**/cache.json
+  - SPT_Runtime/user/mods/leaves-loot_fuckery/output
+  - SPT_Runtime/user/mods/zz_guiltyman-addmissingquestweaponrequirements/log.log
+  - SPT_Runtime/user/mods/zz_guiltyman-addmissingquestweaponrequirements/user/logs
+  - SPT_Runtime/user/mods/acidphantasm-progressivebotsystem/logs
+  # Raid Review's raid database. Held open by its server for as long as SPT runs,
+  # and it is the host's own raid history, not mod content.
+  - SPT_Runtime/user/mods/RaidReview/data
+
+  # Admin/Dev exclusions (use .nosync marker files)
+  - "**/*.nosync"              # Any file ending in .nosync
+  - "**/*.nosync.txt"          # Any .nosync.txt file
+
+  # Development files (recursive patterns)
+  - SPT_Runtime/user/mods/**/.git          # All .git folders in server mods
+  - SPT_Runtime/user/mods/**/node_modules  # All node_modules folders
+  - SPT_Runtime/user/mods/**/*.js          # All JavaScript files (recursive)
+  - SPT_Runtime/user/mods/**/*.js.map      # All source maps (recursive)
+  - SPT_Runtime/user/mods/**/*.ts          # All TypeScript source files
+  - "**/src/**/*.ts"               # All TS files in any 'src' folder
+
+  # Log files (pattern matching)
+  - "**/*.log"                 # All .log files anywhere
+  - "**/logs/**"               # All files in any 'logs' folder
+  - "**/log/**"                # All files in any 'log' folder
+
+  # Cache and temporary files
+  - "**/cache/**"              # All files in any 'cache' folder
+  - "**/temp/**"               # All files in any 'temp' folder
+  - "**/*.tmp"                 # All temporary files
+  - "**/*.cache"               # All cache files
+
+  # Windows metadata
+  - "**/*:Zone.Identifier"     # Windows download zone markers
+
+# ═══════════════════════════════════════════════════════════════════════
+# GLOB PATTERN QUICK REFERENCE
+# ═══════════════════════════════════════════════════════════════════════
+#
+# Pattern Matching Wildcards:
+#   *        Matches any characters EXCEPT / (single directory level)
+#   **       Matches any characters INCLUDING / (multiple directory levels)
+#   ?        Matches exactly ONE character
+#   [abc]    Matches any character in brackets: a, b, or c
+#   [a-z]    Matches any character in range: a through z
+#   {a,b}    Matches either pattern: a OR b
+#
+# Real-World Examples:
+#
+#   *.dll                        # Only .dll files in root (not subdirectories)
+#   **/*.dll                     # All .dll files recursively in any subdirectory
+#   SPT_Runtime/user/mods/*/config.json  # config.json in immediate subdirectories only
+#   SPT_Runtime/user/mods/**/config.json # config.json in any nested subdirectory
+#   **/{logs,cache}              # Any folder named 'logs' OR 'cache' anywhere
+#   **/*.{log,txt}               # All .log OR .txt files anywhere
+#   mod-??.dll                   # Matches: mod-01.dll, mod-ab.dll (2 chars)
+#   config-[0-9].json            # Matches: config-0.json through config-9.json
+#   !important.dll               # Negation - INCLUDE this file (override exclusion)
+#
+# Common Use Cases:
+#
+#   Exclude all logs:             - "**/*.log"
+#   Exclude specific mod:         - "SPT_Runtime/user/mods/problem-mod/**"
+#   Exclude all node_modules:     - "**/node_modules/**"
+#   Exclude TypeScript sources:   - "**/*.ts"
+#   Exclude development folders:  - "**/{.git,node_modules,src}/**"
+#   Exclude backup files:         - "**/*.{bak,backup,old}"
+#   Exclude cache anywhere:       - "**/cache/**"
+#
+# Pro Tips:
+#   - Use quotes around patterns with special chars: "**/*.{js,ts}"
+#   - All paths are relative to the game root folder
+#   - Test patterns carefully - they match anywhere in the path
+#   - More specific patterns = better performance
+#   - Order doesn't matter - all patterns are checked
+# ═══════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════
+# PROFILES
+# ═══════════════════════════════════════════════════════════════════════
+#
+# A profile lets one kind of client sync a different set of files. A client
+# picks one with the NARCONET_PROFILE environment variable, e.g. in
+# docker-compose.yml:
+#
+#   environment:
+#     - NARCONET_PROFILE=headless
+#
+# A Fika headless with no NARCONET_PROFILE set asks for "headless"
+# automatically, so the profile below applies with no client-side setup.
+#
+# KEEP THE "headless" PROFILE. A raid host refuses to sync without it,
+# because the configuration above is a player's mod list and some of it
+# stops a headless hosting raids. There is no way to skip this check —
+# what goes in the profile is your business, but there has to be one.
+#
+# Profiles INHERIT everything above and state only their differences, so an
+# exclusion added for every client does not have to be repeated here.
+# "default" is reserved — it is the configuration above.
+#
+# The server lists its profiles at startup and logs which one each client
+# used, so "docker logs" shows whether your headless got this one. You can
+# also check with:  curl -k https://<server>:6969/narconet/profiles
+
+# FILES YOU DO NOT WANT TO EXCLUDE FROM THE HEADLESS BECAUSE THEY
+# ARE NEEDED...
+# DO NOT EXCLUDE THOSE or the mods will not work as you expect under
+# Fika coop raids
+# - BepInEx/plugins/SamSWAT.TimeWeatherChanger
+# - BepInEx/plugins/SamSWAT.TimeWeatherChanger.Fika
+# - BepInEx/plugins/Tyfon.UIFixes*
+
+profiles:
+  headless:
+    exclusions:
+      add:
+        # ── Required ─────────────────────────────────────────────────────
+        # A headless has these files; your server does not. Anything a
+        # client holds that the server lacks counts as deleted, and
+        # 'Delete Removed Files' is ON by default — so without an
+        # exclusion they are removed and the headless can no longer host
+        # raids.
+        - BepInEx/plugins/Fika/Fika.Headless*
+        - BepInEx/plugins/Fika/LICENSE-HEADLESS*
+        # ── Excluded ─────────────────────────────────────────────────────
+        # Now this is a list of all the files that should not be distributed
+        # to the headless, or it risks to fail...
+        # This list is a curated starting point of mod names from SPT 4.1.
+        # Mods had to be rebuilt for 5.0 and some have changed folder, so check yours.
+        # It is in now way complete but shows the intent
+        - BepInEx/plugins/CaliberUnderName.dll
+        - BepInEx/plugins/Tyfon.HideoutInProgress.dll
+        - BepInEx/plugins/SAIN/EditorDefaults.json
+        # Borkel RNVG are UI only, not on headless
+        - BepInEx/plugins/BorkelRNVG
+        - BepInEx/plugins/acidphantasm-simpleworkoutqte
+        - BepInEx/plugins/AmandsSense
+        - BepInEx/plugins/Terkoiz.Skipper
+        - BepInEx/plugins/7Bpencil.BrighterInteriors.dll
+        # ATM all flir namespaces plugins should be excluded from headless
+        - BepInEx/plugins/flir.*
+        # GTFO is UI, no need on headless
+        - BepInEx/plugins/dvize.GTFO
+        # this is redundant but explicit is good sometimes
+        - BepInEx/plugins/flir.IncreaseLookDirection/
+        # AmandSense is UI... No need
+        - BepInEx/plugins/AmandsSense/
+        # Dynamic Maps is not needed on headless
+        - BepInEx/plugins/mpstark-dynamicmaps
+        - SPT_Runtime/user/mods/mpstark-dynamicmaps   # only matters if you sync server mods
+        - BepInEx/plugins/CaliberUnderName.dll
+        - BepInEx/plugins/BorkelRNVG/
+        - BepInEx/plugins/BringBackConcussion.dll
+        - BepInEx/plugins/DrakiaXYZ-GildedKeyStorage-Client.dll
+        # A great mod, but not on headless
+        - BepInEx/plugins/HandsAreNotBusy.dll
+        # Changed into a dir in 4.1
+        - BepInEx/plugins/Terkoiz.Skipper/
+
+        # ── Examples ─────────────────────────────────────────────────────
+        # This list is a remnant from 3.11 and 4.0 days
+        # I do not guarantee those names are still matching something
+        - BepInEx/plugins/AirFilterQOLClientMod.dll
+        - BepInEx/plugins/AllQuestsCheckmarks/
+        - BepInEx/plugins/CloudSix/
+        - BepInEx/plugins/com.swiftxp.spt.showmethemoney/
+        - BepInEx/plugins/com.swiftxp.spt.showmethemoney.quicksell/
+        - BepInEx/plugins/ContinuousHealing.dll
+        - BepInEx/plugins/Deminvincibility.dll
+        - BepInEx/plugins/FOVFix.dll
+        - BepInEx/plugins/Gaylatea-UseLooseLoot.dll
+        - BepInEx/plugins/HallOfFameImprovements.dll
+        - BepInEx/plugins/headshotdarkness/
+        - BepInEx/plugins/HealingAutoCancel.dll
+        - BepInEx/plugins/HollywoodFX/
+        - BepInEx/plugins/HollywoodGraphics/
+        - BepInEx/plugins/MedEffectsHUD/
+        - BepInEx/plugins/MoxoPixel.MenuOverhaul/
+        - BepInEx/plugins/SkillDistribution-Client.dll
+        - BepInEx/plugins/SPTPropaneRemover.dll
+        - BepInEx/plugins/Tetris.DeHazardifier.dll
+        - BepInEx/plugins/Tosox.ChamberAmmoInfo.dll
+        - BepInEx/plugins/Tosox.DynamicItemWeights/
+        - BepInEx/plugins/Tosox.DynamicItemWeights.dll
+        - BepInEx/plugins/Tyfon.HideoutInProgress.dll
+        - BepInEx/plugins/VisualAssist/
+        - BepInEx/plugins/DrakiaXYZ-QuestTracker
+        - BepInEx/plugins/IcyClawz.MunitionsExpert.dll
+        - BepInEx/plugins/Kaeno-TraderScrolling.dll
+        - BepInEx/Plugins/NerfBotGrenades.dll
+        - BepInEx/plugins/ChouUn.Iof.dll
+        - BepInEx/plugins/acidphantasm-stattrack/
+        - BepInEx/plugins/InteractableExfilsAPI/

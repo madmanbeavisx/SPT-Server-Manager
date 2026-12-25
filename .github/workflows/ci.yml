@@ -22,5 +22,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Only checks that it builds. The image contains SPT, so it is not published.
-      - run: docker compose build
+      # Only checks that it builds. release.yml publishes it.
+      - run: docker compose -f compose.yaml -f compose.build.yaml build

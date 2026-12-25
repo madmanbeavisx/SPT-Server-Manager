@@ -1,0 +1,36 @@
+name: Release
+
+# Publishes the image when a version tag such as v1.1.0 is pushed.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/madmanbeavisx/spt-server-manager
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Check that the tag is the version in the code
+        run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" src/Manager.Web/Manager.Web.csproj
+      - run: dotnet test
+      - run: docker compose -f compose.yaml -f compose.build.yaml build
+      - name: Publish
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$version" "${version%%.*}"; do
+            docker tag spt-server-manager:local "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done

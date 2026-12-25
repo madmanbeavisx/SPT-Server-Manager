@@ -1,0 +1,60 @@
+using Manager.Core.Files;
+using Manager.Core.NarcoNet;
+
+namespace Manager.Web;
+
+/// <param name="Trouble">Why the settings cannot be shown, or what went wrong after a change. Otherwise null.</param>
+/// <param name="View">Null if they cannot be shown.</param>
+internal sealed record SyncState(bool Installed, string? Trouble = null, string? Version = null, bool CanUndo = false, SyncView? View = null);
+
+/// <summary>NarcoNet's settings on the page. They are saved like any other file, so Edit files can undo them too.</summary>
+internal interface ISyncEditing
+{
+    SyncState Read();
+    IReadOnlyList<SyncFile> Browse(string path);
+    Task<SyncState> ChangeAsync(SyncChange change, string version);
+    Task<SyncState> UndoAsync(string version);
+}
+
+internal sealed class SyncEditing(SyncSettings settings, IFileEditing files) : ISyncEditing
+{
+    private const string OnlyYaml = "config.yaml";
+
+    public SyncState Read()
+    {
+        if (settings.Find() is not { } install) return new SyncState(false);
+        if (install.ConfigFile is null) return new SyncState(true, "NarcoNet makes its settings when SPT starts with it for the first time.");
+        if (install.ConfigFile != OnlyYaml)
+            return new SyncState(true, $"NarcoNet uses {install.ConfigFile} here. This page can only change {OnlyYaml}, so use Edit files for it.");
+        try
+        {
+            return Show(files.Read(PathOf(install)));
+        }
+        catch (FileRefusedException e)
+        {
+            return new SyncState(true, e.Message);
+        }
+    }
+
+    public IReadOnlyList<SyncFile> Browse(string path) => settings.Browse(path);
+
+    public async Task<SyncState> ChangeAsync(SyncChange change, string version)
+    {
+        var path = PathOf(Installed());
+        var file = files.Read(path);
+        if (file.Version != version) throw Changed();
+        return Show(await files.SaveAsync(path, settings.Change(file.Text, change), version));
+    }
+
+    public async Task<SyncState> UndoAsync(string version) => Show(await files.UndoAsync(PathOf(Installed()), version));
+
+    private SyncState Show(FileText file) => new(true, file.Trouble, file.Version, file.CanUndo, settings.View(file.Text));
+
+    private SyncInstall Installed() =>
+        settings.Find() is { ConfigFile: OnlyYaml } install ? install : throw Changed();
+
+    private static string PathOf(SyncInstall install) => $"server/{install.Folder}/{OnlyYaml}";
+
+    private static RefusedException Changed() =>
+        RefusedException.Conflict("NarcoNet's settings were changed by something else. Look at them and try again.");
+}

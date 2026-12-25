@@ -1,5 +1,6 @@
 using Manager.Core.Files;
 using Manager.Core.Mods;
+using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
 using Manager.Core.Server;
 using Microsoft.Net.Http.Headers;
@@ -16,6 +17,8 @@ internal static class Endpoints
     private sealed record ApplyRequest(Guid PlanId);
 
     private sealed record SaveRequest(string? Path, string? Text, string? Version);
+
+    private sealed record SyncRequest(string? Version, string? Action, string? Mod, string? Value, string? List, string[]? Paths);
 
     public static void MapManager(this IEndpointRouteBuilder app)
     {
@@ -46,6 +49,13 @@ internal static class Endpoints
             request.Path ?? "", request.Text ?? throw BadRequest("There is no text to save."), request.Version ?? ""), text));
         api.MapPost("/files/undo", async (SaveRequest request, IFileEditing files, UserText text) =>
             Text(await files.UndoAsync(request.Path ?? "", request.Version ?? ""), text));
+
+        api.MapGet("/sync", (ISyncEditing sync, UserText text) => Sync(sync.Read(), text));
+        api.MapGet("/sync/files", (string? path, ISyncEditing sync) => new { files = sync.Browse(path ?? "") });
+        api.MapPost("/sync/change", async (SyncRequest request, ISyncEditing sync, UserText text) =>
+            Sync(await sync.ChangeAsync(ChangeOf(request), request.Version ?? ""), text));
+        api.MapPost("/sync/undo", async (SyncRequest request, ISyncEditing sync, UserText text) =>
+            Sync(await sync.UndoAsync(request.Version ?? ""), text));
 
         api.MapPost("/fika/retry", (IModChanges changes) => { changes.RetryFika(); return Begun(); });
     }
@@ -88,6 +98,50 @@ internal static class Endpoints
 
     private static FileText Text(FileText file, UserText text) =>
         file.Trouble is null ? file : file with { Trouble = text.Clean(file.Trouble) };
+
+    private static IResult Sync(SyncState state, UserText text) => Results.Ok(new
+    {
+        installed = state.Installed,
+        trouble = state.Trouble is null ? null : text.Clean(state.Trouble),
+        version = state.Version,
+        canUndo = state.CanUndo,
+        mods = state.View?.Mods.Select(mod => new
+        {
+            id = mod.Id,
+            name = mod.Name,
+            paths = mod.Paths,
+            sending = mod.Sending?.ToString().ToLowerInvariant(),
+            sendingLock = mod.SendingLock,
+            headless = mod.Headless,
+            headlessLock = mod.HeadlessLock,
+        }),
+        send = state.View?.Send,
+        never = state.View?.Never,
+        headless = state.View?.Headless,
+    });
+
+    private static SyncChange ChangeOf(SyncRequest request) => request.Action switch
+    {
+        "sending" => new SetSending(request.Mod ?? "", request.Value switch
+        {
+            "everyone" => Sending.Everyone,
+            "choice" => Sending.Choice,
+            "never" => Sending.Never,
+            _ => throw BadRequest("Choose who gets the mod."),
+        }),
+        "headless" => new SetHeadless(request.Mod ?? "", request.Value == "on"),
+        "add" when request.Paths is { Length: > 0 and <= 200 } paths && paths.All(path => path is not null) => new AddPaths(ListOf(request), paths),
+        "remove" when request.Paths is [{ } path] => new RemovePath(ListOf(request), path),
+        _ => throw BadRequest("Choose what to change."),
+    };
+
+    private static SyncList ListOf(SyncRequest request) => request.List switch
+    {
+        "send" => SyncList.Send,
+        "never" => SyncList.Never,
+        "headless" => SyncList.Headless,
+        _ => throw BadRequest("Choose a list."),
+    };
 
     private static IResult Planned(ChangePlan plan) => Results.Ok(new
     {
