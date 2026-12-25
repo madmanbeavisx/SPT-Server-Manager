@@ -1,6 +1,8 @@
 using Manager.Core.Server;
 using Manager.Web;
 
+if (args is [UpdaterProgram.Argument]) return await UpdaterProgram.RunAsync();
+
 var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.UseUrls("http://*:8080");
 builder.WebHost.ConfigureKestrel(options =>

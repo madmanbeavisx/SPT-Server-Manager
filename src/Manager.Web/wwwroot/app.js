@@ -23,8 +23,11 @@ let fileNumber = 0;
 
 let fileGroups = [];
 let openFile = null; // As the server last sent it, so its text tells whether there are unsaved changes.
+let wasBusy = false;
 let sync = null; // NarcoNet's settings as the server last sent them.
 let syncNumber = 0;
+let ownVersion = null; // Of the manager that this page came from.
+let wasAway = true; // The manager may have been replaced since the last answer.
 let picker = null; // The list to add to, the open folder and what is ticked.
 
 let fileState = null; // SPT's state when the files were listed. Mods can make new ones when SPT starts.
@@ -332,7 +335,84 @@ function sendFile(file) {
   });
 }
 
-// Shows what a change involves, and makes it once the user agrees.
+// ---- The manager itself ----
+
+// This page belongs to the manager it came from, so a new one needs a new page.
+function isReplaced() {
+  ownVersion ??= status.managerVersion;
+  if (ownVersion === status.managerVersion) return false;
+  if (unsaved()) {
+    ownVersion = status.managerVersion;
+    showNotice('message', 'The panel was updated. Save or copy your changes to the open file, then reload this page.');
+    return false;
+  }
+  location.reload();
+  return true;
+}
+
+const updateCommands = 'docker compose pull\ndocker compose up -d';
+
+async function loadNews() {
+  const news = await api('panel');
+  $('own-version').textContent = news.version;
+  $('news').hidden = !news.newest;
+  if (!news.newest) return;
+  setText('news-text', `SPT Server Manager ${news.newest} is available. You have ${news.version}.`);
+  setText('news-error', news.error ? `The last update did not work. ${news.error}` : '');
+  $('news-link').href = news.url;
+  $('news-update').hidden = !news.canUpdate;
+  $('news-copy').hidden = news.canUpdate;
+}
+
+async function updatePanel() {
+  if (!mayDiscard()) return;
+  if (!confirm('Update the panel now? SPT restarts, which ends any raid that is running. This page reloads when it is done.')) return;
+  setText('news-error', '');
+  await begin('panel/update', {});
+}
+
+async function copyCommands() {
+  const note = $('news-commands');
+  note.replaceChildren('Run these two in the folder of compose.yaml. SPT restarts, which ends any raid that is running.', el('pre', updateCommands));
+  note.hidden = false;
+  try {
+    await navigator.clipboard.writeText(updateCommands);
+    $('news-copy').textContent = 'Copied';
+  } catch {
+    // Not allowed over plain HTTP. They are shown to copy by hand.
+  }
+}
+
+const inGb = bytes => {
+  const size = bytes / 1024 ** 3;
+  return size.toLocaleString(undefined, { maximumFractionDigits: size < 100 ? 1 : 0 });
+};
+
+function showUsage(use) {
+  const show = (id, part, text) => {
+    $(id).hidden = part === null;
+    $(id).value = part ?? 0;
+    setText(id + '-text', text);
+  };
+  const share = (used, total) => used === null || !total ? null : used / total;
+  const more = (bytes, text) => bytes === null ? '' : ` · ${bytes < 1024 ** 3 ? `${Math.ceil(bytes / 1024 ** 2)} MB` : `${inGb(bytes)} GB`} ${text}`;
+  show('cpu', use.cpu, use.cpu === null ? 'Measuring…' : `${Math.round(use.cpu * 100)}% of ${use.cores} ${use.cores === 1 ? 'core' : 'cores'}`);
+  show('memory', share(use.memory, use.memoryTotal), use.memoryTotal === null ? 'Not known'
+    : `${inGb(use.memory)} of ${inGb(use.memoryTotal)} GB used` + more(use.ownMemory, 'by SPT and this panel'));
+  show('disk', share(use.disk, use.diskTotal), use.diskTotal === null ? 'Not known'
+    : `${inGb(use.disk)} of ${inGb(use.diskTotal)} GB used` + more(use.sptSize, 'for profiles and mods') + more(use.backupsSize, 'for backups'));
+  $('usage').hidden = false;
+}
+
+async function pollUsage() {
+  try {
+    if (!document.hidden && !$('app').hidden) showUsage(await api('usage'));
+  } catch {
+    // The status poll says when the manager is away.
+  }
+  setTimeout(pollUsage, 5000);
+}
+
 // ---- NarcoNet ----
 
 const syncLists = {
@@ -511,6 +591,7 @@ async function addChosen() {
   showChosen();
 }
 
+// Shows what a change involves, and makes it once the user agrees.
 function confirmPlan(ask) {
   return run(async () => {
     const number = ++planNumber;
@@ -554,15 +635,23 @@ async function refresh() {
     const answer = await api('status');
     if (!isNewest()) return;
     status = answer;
+    if (isReplaced()) return;
     showStatus();
+    if (wasAway) loadNews().catch(() => {}); // The hourly check tries again.
+    wasAway = false;
     if ($('message-text').textContent === unreachable) showNotice('message', '');
-    if (status.busy) modsOld = true;
-    else if (modsOld) trouble = await reloadMods();
-    else if (status.state !== fileState) await loadFiles();
+    if (status.busy) modsOld = wasBusy = true;
+    else if (wasBusy) {
+      wasBusy = false;
+      loadNews().catch(() => {});
+    }
+    if (!status.busy && modsOld) trouble = await reloadMods();
+    else if (!status.busy && status.state !== fileState) await loadFiles();
     if (!isNewest()) return;
     await showLog();
   } catch (error) {
     trouble = error.message;
+    wasAway = true;
   }
   if (!isNewest()) return;
   showNotice('offline', trouble);
@@ -630,6 +719,10 @@ for (const action of ['start', 'stop', 'restart']) {
     }
   }));
 }
+
+$('news-update').addEventListener('click', () => run(updatePanel));
+$('news-copy').addEventListener('click', copyCommands);
+setInterval(() => { if (!$('app').hidden) loadNews().catch(() => {}); }, 3600_000);
 
 $('signout').addEventListener('click', () => run(async () => { await api('logout', {}); showSignIn(); }));
 $('fika-retry').addEventListener('click', () => run(() => begin('fika/retry', {})));
@@ -700,3 +793,4 @@ $('copy').addEventListener('click', async () => {
 $('local-link').hidden = !/^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
 
 showApp();
+setTimeout(pollUsage, 1000);

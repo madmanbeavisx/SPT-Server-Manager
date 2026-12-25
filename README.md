@@ -84,6 +84,10 @@ To use another port for the page, change the **left** number in `compose.yaml`, 
   - The manager keeps these files in `/opt/BepInEx` inside the container and replaces whatever else is put there.
 - Mods that put files anywhere but `user/mods` and `BepInEx` are not fully supported.
 
+## Server usage
+
+The page shows how busy the processor is, and how much memory and storage are used. The first number in each line is for the whole computer. With Docker Desktop on Windows, that is Docker's own Linux system. The sizes of profiles, mods and backups are measured every 5 minutes.
+
 ## NarcoNet
 
 If NarcoNet is installed, the page has a section for what it sends. SPT uses changes after a restart.
@@ -159,9 +163,24 @@ Players then need the new address in their launcher. Leave the old server stoppe
 ## Update
 
 - **Mods and Fika:** with the buttons on the page. Send players the new pack afterwards.
-- **The manager:** run `docker compose pull`, then `docker compose up -d`. This restarts SPT. Everything in `data` stays.
+- **The manager:** the page says when there is a new version. Run `docker compose pull`, then `docker compose up -d`, or use [the button](#the-update-panel-button). This restarts SPT. Everything in `data` stays. Do it in the folder you already have: in a new folder, Docker starts a second, empty server.
   - **From 1.0**, once: in `compose.yaml`, replace the four lines from `build:` to `image: spt-server-manager:local` with `image: ghcr.io/madmanbeavisx/spt-server-manager:1`. Keep everything else, then do the same as above.
 - **SPT:** a new version comes with a new version of the manager. Copy `data` first. Mods for the old version may not work with the new one, and the page marks them. If Fika is not installed yet, the first start gets Fika 3.0.0. For another version, add `FIKA_VERSION: "3.1.0"` under `environment` in `compose.yaml`. Later updates of Fika are made on the page.
+
+### The Update panel button
+
+A container cannot replace itself, so the button needs a second small container, the updater. It is off at first:
+
+1. In `compose.yaml`, delete the line `profiles: ["off"]` under `updater`. If your file is from before 1.2 and has no `updater`, take the new [`compose.yaml`](compose.yaml) and put your own values in it. The `updater:/updater` line under `spt` is needed too.
+2. Run `docker compose up -d`.
+
+The button appears when there is a new version. The updater downloads it, stops SPT, and starts the new version with your settings. If that does not work, the previous version comes back and the page says why.
+
+**Know what you turn on:** the updater controls Docker, and whoever controls Docker controls the whole computer. So it has no network and no ports, and the page can only tell it "update now". Mods cannot reach it. If you would rather not have it, the two commands do the same.
+
+- The updater itself is only renewed by `docker compose pull` and `docker compose up -d`. Do that now and then.
+- It does not work for an image you built yourself.
+- `docker compose logs updater` shows what it did.
 
 ## If something goes wrong
 
@@ -177,11 +196,12 @@ Players then need the new address in their launcher. Leave the old server stoppe
 ## Not included
 
 - A dedicated raid host (Fika's headless client). It needs the game itself.
-- HTTPS for the page, several admins, automatic updates, and turning a mod off without removing it.
+- HTTPS for the page, several admins, updates that start by themselves, and turning a mod off without removing it.
 
 ## Good to know
 
 - Do not mount `user/mods` as a volume of its own. The undo would fail.
+- The manager asks GitHub every 6 hours whether there is a new version. It sends nothing about your server.
 - `data/manager` belongs to user 900 and only that user and root can read it.
 - Use a Linux disk for `data`, and not a folder from Windows (see [On Windows](#on-windows)).
 

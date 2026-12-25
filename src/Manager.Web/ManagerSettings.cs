@@ -17,6 +17,9 @@ internal sealed class ManagerSettings
 
     /// <summary>See <see cref="Manager.Core.ManagerPaths.ServedClient"/>. Only the container image sets it.</summary>
     public string? ServedClientDir { get; init; }
+
+    /// <summary>What the manager and the updater share. Only the container image sets it.</summary>
+    public string? UpdaterDir { get; init; }
     public required string SptVersion { get; init; }
 
     /// <summary>The Fika version of the first install.</summary>
@@ -39,6 +42,7 @@ internal sealed class ManagerSettings
             SptVersion = values["SPT_VERSION"] is { Length: > 0 } version ? version : InstalledSptVersion(sptDir),
             FikaVersion = Or("FIKA_VERSION", "3.0.0"),
             BackendIp = values["SPT_BACKEND_IP"],
+            UpdaterDir = values["UPDATER_DIR"] is { Length: > 0 } updater ? updater : null,
             ServedClientDir = values["SERVED_CLIENT_DIR"] is { Length: > 0 } served ? served : null,
         };
 

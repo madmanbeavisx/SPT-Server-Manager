@@ -2,10 +2,12 @@ using Manager.Core;
 using Manager.Core.Archives;
 using Manager.Core.Files;
 using Manager.Core.Forge;
+using Manager.Core.Host;
 using Manager.Core.Mods;
 using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
 using Manager.Core.Server;
+using Manager.Core.Updates;
 
 namespace Manager.Web;
 
@@ -46,6 +48,10 @@ internal static class Services
         services.AddSingleton<IUpdateChecker, UpdateChecker>();
         services.AddSingleton<IInstalledList, InstalledList>();
         services.AddSingleton<IModSearch, ModSearch>();
+        services.AddSingleton(s => new UsageReader(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IReleases>(_ => new GitHubReleases(GitHubReleases.CreateClient(), GitHubReleases.Address));
+        services.AddSingleton(s => new UpdaterMailbox(Settings(s).UpdaterDir, s.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IPanelUpdates, PanelUpdates>();
         services.AddSingleton<IStatusReader, StatusReader>();
         services.AddHostedService<StartupService>();
     }

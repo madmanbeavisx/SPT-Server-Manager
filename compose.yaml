@@ -18,5 +18,26 @@ services:
     volumes:
       - ./data/spt:/opt/spt/user # Profiles, server mods and SPT's logs.
       - ./data/manager:/data # The manager's own files and backups.
+      - updater:/updater # Only for the updater below.
     stop_grace_period: 90s # SPT gets time to save the profiles.
     restart: unless-stopped
+
+  # For the "Update panel" button on the page. It is off, because it controls Docker, which means this whole computer.
+  # It has no network and does nothing but update the panel when you press the button.
+  updater:
+    profiles: ["off"] # Delete this line to turn it on. Then run: docker compose up -d
+    image: ghcr.io/madmanbeavisx/spt-server-manager:1
+    platform: linux/amd64
+    command: updater
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    volumes:
+      - updater:/updater
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+volumes:
+  updater:

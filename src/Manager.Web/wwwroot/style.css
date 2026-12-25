@@ -91,3 +91,13 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog ul { list-style: disc; padding-left: 1.2rem; margin-bottom: .75rem; }
 dialog ul:empty { display: none; }
 #link, #local-link { margin: .75rem 0 0; }
+#usage dl { display: grid; grid-template-columns: max-content 1fr; gap: .6rem 1rem; margin: 0; align-items: center; }
+#usage dt { font-weight: 600; }
+#usage dd { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; margin: 0; min-width: 0; }
+#usage meter { flex: 0 1 12rem; width: 12rem; height: 1rem; }
+#news { margin-bottom: .75rem; }
+#news > p { margin: 0 0 .6rem; }
+#news > :last-child, #news > .buttons:has(+ [hidden]) { margin-bottom: 0; }
+footer { margin: 1.5rem 0; font-size: .9rem; text-align: center; }
+#news-commands { margin-top: .6rem; }
+#news-commands pre { margin: .4rem 0 0; }

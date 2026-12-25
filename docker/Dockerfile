@@ -35,6 +35,9 @@ WORKDIR /opt/manager/app
 # NarcoNet and other sync mods look for client mods here. entrypoint.sh makes the folder.
 ENV SERVED_CLIENT_DIR=/opt/BepInEx
 
+# Shared with the updater. See compose.yaml.
+ENV UPDATER_DIR=/updater
+
 # Cleared, because the manager sets its own port and would write a warning about this one.
 ENV ASPNETCORE_HTTP_PORTS=
 

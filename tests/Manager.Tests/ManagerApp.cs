@@ -8,6 +8,7 @@ using Manager.Core;
 using Manager.Core.Forge;
 using Manager.Core.Mods;
 using Manager.Core.Server;
+using Manager.Core.Updates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -30,6 +31,9 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
     public FakeTime Time { get; init; } = new();
     public LogSpy Logs { get; } = new();
 
+    public IReleases Releases { get; init; } = new NoReleases();
+    public string? UpdaterDir { get; init; }
+
     /// <summary>Null to have it read from SPT's files.</summary>
     public string? SptVersion { get; init; } = "5.0.0";
 
@@ -46,10 +50,12 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
         builder.UseSetting("DATA_DIR", Paths.DataDir);
         builder.UseSetting("PRISTINE_CONFIGS", originals);
         builder.UseSetting("SPT_VERSION", SptVersion);
+        builder.UseSetting("UPDATER_DIR", UpdaterDir);
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IForgeClient>(Forge);
             services.AddSingleton<IServerProcess>(Spt);
+            services.AddSingleton(Releases);
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton<ILoggerProvider>(Logs);
             services.AddSingleton<IStartupFilter, AddressFilter>();
@@ -145,6 +151,12 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
             next(app);
         };
     }
+}
+
+/// <summary>So that no test asks GitHub.</summary>
+internal sealed class NoReleases : IReleases
+{
+    public Task<Release?> NewestAsync(CancellationToken ct) => Task.FromResult<Release?>(null);
 }
 
 /// <summary>Everything written to the application's log.</summary>

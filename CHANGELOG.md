@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- New: the page shows how much processor time, memory and storage the server uses.
+- New: the page says when there is a new version of the manager, with a link to what changed.
+- New: an **Update panel** button, if you turn it on. It is off because its helper controls Docker. See "Update" in the readme.
+
 ## 1.1.0
 
 - New: settings for NarcoNet on the page, if it is installed. Choose for each client mod whether everyone gets it, players choose, or it is not sent, and whether Fika headless clients get it. Add other files, folders and patterns with a file picker.

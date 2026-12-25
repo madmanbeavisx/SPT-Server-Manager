@@ -1,4 +1,5 @@
 using Manager.Core.Files;
+using Manager.Core.Host;
 using Manager.Core.Mods;
 using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
@@ -31,6 +32,10 @@ internal static class Endpoints
 
         api.MapGet("/status", (IStatusReader status) => status.Read());
         api.MapGet("/log", (IServerProcess server) => new { lines = server.Log });
+
+        api.MapGet("/usage", (UsageReader usage) => usage.Read());
+        api.MapGet("/panel", (IPanelUpdates panel) => panel.GetAsync());
+        api.MapPost("/panel/update", (IPanelUpdates panel) => { panel.Begin(); return Begun(); });
 
         api.MapPost("/server/start", async (IServerControl server) => { await server.StartAsync(); return Done(); });
         api.MapPost("/server/stop", async (IServerControl server) => { await server.StopAsync(); return Done(); });

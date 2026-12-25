@@ -23,6 +23,18 @@ check_id() { # name, value
   done
 }
 
+# What the manager and the updater share. The manager can only write in the inner folder, and SPT's mods nowhere.
+updater=${UPDATER_DIR:-}
+if [[ -n $updater ]]; then
+  install -d -o root -g root -m 0755 "$updater"
+  install -d -o manager -g manager -m 0700 "$updater/in"
+fi
+
+# The updater is this image in a container of its own. It controls Docker, so it stays root.
+if [[ ${1:-} == updater ]]; then
+  exec dotnet Manager.Web.dll updater
+fi
+
 PUID=${PUID:-1000}
 PGID=${PGID:-1000}
 check_id PUID "$PUID"

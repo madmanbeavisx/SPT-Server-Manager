@@ -14,6 +14,7 @@ internal sealed class Operation(bool isChange, string refusal)
 
     public static Operation Startup() => new(true, "The manager is still starting. Try again when that is done.");
     public static Operation Change() => new(true, "The mods are being changed. Try again when that is done.");
+    public static Operation PanelUpdate() => new(true, "The panel is being updated. Try again when that is done.");
     public static Operation Edit() => new(false, "A file is being saved. Try again in a moment.");
     public static Operation Button() => new(false, "SPT is being started or stopped. Try again when that is done.");
 }

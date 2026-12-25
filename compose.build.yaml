@@ -6,3 +6,5 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
+  updater:
+    image: spt-server-manager:local

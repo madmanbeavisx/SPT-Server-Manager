@@ -40,6 +40,16 @@
     <span id="last-error-text" role="alert"></span>
     <button id="last-error-close" aria-label="Dismiss the last error">Dismiss</button>
   </div>
+  <div id="news" class="notice" hidden>
+    <p id="news-text"></p>
+    <p id="news-error" class="error" role="alert"></p>
+    <div class="buttons">
+      <button id="news-update" type="button" class="main" data-change>Update panel</button>
+      <button id="news-copy" type="button">Copy the commands</button>
+      <a id="news-link" class="button" target="_blank" rel="noopener noreferrer">What's new</a>
+    </div>
+    <p id="news-commands" class="muted" hidden></p>
+  </div>
   <p id="busy" class="notice" role="status" hidden></p>
   <p id="mods-rejected" class="notice bad" role="alert" hidden>SPT does not accept one of the mods, so it runs without any, also without Fika. The log says which mod and why. Remove or update it, then restart SPT.</p>
   <p id="fika-missing" class="notice" hidden>Fika is not installed, so SPT is not started. <button id="fika-retry" data-change>Try again</button></p>
@@ -130,6 +140,15 @@
       </div>
     </section>
 
+    <section id="usage" hidden>
+      <h2>Server usage</h2>
+      <dl>
+        <dt id="cpu-name">CPU</dt><dd><meter id="cpu" min="0" max="1" low="0.8" high="0.95" optimum="0" aria-labelledby="cpu-name"></meter><span id="cpu-text"></span></dd>
+        <dt id="memory-name">Memory</dt><dd><meter id="memory" min="0" max="1" low="0.85" high="0.95" optimum="0" aria-labelledby="memory-name"></meter><span id="memory-text"></span></dd>
+        <dt id="disk-name">Storage</dt><dd><meter id="disk" min="0" max="1" low="0.85" high="0.95" optimum="0" aria-labelledby="disk-name"></meter><span id="disk-text"></span></dd>
+      </dl>
+    </section>
+
     <section>
       <h2>SPT's own panel</h2>
       <p><a id="panel" target="_blank" rel="noopener noreferrer">Open the panel</a> to change game settings and profiles.
@@ -142,6 +161,7 @@
       <pre id="log" tabindex="0" aria-label="SPT log, last 200 lines"></pre>
     </section>
   </main>
+  <footer class="muted">SPT Server Manager <span id="own-version"></span></footer>
 </div>
 
 <dialog id="confirm" aria-labelledby="confirm-title">

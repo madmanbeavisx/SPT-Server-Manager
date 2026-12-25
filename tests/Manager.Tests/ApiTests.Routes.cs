@@ -57,7 +57,7 @@ public sealed partial class ApiTests
 
         var status = await app.StatusAsync();
 
-        Assert.Equal(["state", "runningSince", "sptVersion", "fikaVersion", "busy", "step", "lastError", "panelPassword", "packCode", "modsRejected"], Names(status));
+        Assert.Equal(["state", "runningSince", "sptVersion", "fikaVersion", "busy", "step", "lastError", "panelPassword", "packCode", "modsRejected", "managerVersion"], Names(status));
         Assert.Equal(("running", "5.0.0", "3.0.0"), (Text(status, "state"), Text(status, "sptVersion"), Text(status, "fikaVersion")));
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), status.GetProperty("runningSince").GetDateTimeOffset());
         Assert.Equal((null, null), (Text(status, "step"), Text(status, "lastError")));
