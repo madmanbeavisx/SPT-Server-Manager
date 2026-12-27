@@ -11,8 +11,8 @@ internal static class RequestRules
     private const string Api = "/api";
     private const string Upload = Api + "/upload";
 
-    /// <summary>For a file's text, which takes more room as JSON.</summary>
-    private const string SaveFile = Api + "/files/save";
+    /// <summary>For a whole file, whose text takes more room as JSON.</summary>
+    private static readonly string[] LargePosts = [Api + "/files/save", Api + "/svm/save", Api + "/svm/import"];
     private const int MaxFileBody = 4 * FileEditor.MaxBytes;
 
     /// <summary>Comes first, so that every answer gets them.</summary>
@@ -96,7 +96,7 @@ internal static class RequestRules
         var uploads = HttpMethods.IsPost(request.Method) && request.Path.Equals(Upload, StringComparison.OrdinalIgnoreCase);
         if (uploads && request.ContentLength > UploadFolder.MaxBytes)
             return WriteAsync(context, StatusCodes.Status413PayloadTooLarge, UploadFolder.TooLarge);
-        var limit = request.Path.Equals(SaveFile, StringComparison.OrdinalIgnoreCase) ? MaxFileBody : MaxBody;
+        var limit = LargePosts.Any(path => request.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) ? MaxFileBody : MaxBody;
         if (!uploads && request.ContentLength > limit) return RefuseAsync(StatusCodes.Status413PayloadTooLarge);
         if (HttpMethods.IsPost(request.Method))
         {

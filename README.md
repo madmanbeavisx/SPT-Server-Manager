@@ -84,13 +84,21 @@ To use another port for the page, change the **left** number in `compose.yaml`, 
   - The manager keeps these files in `/opt/BepInEx` inside the container and replaces whatever else is put there.
 - Mods that put files anywhere but `user/mods` and `BepInEx` are not fully supported.
 
+## Tabs and cards
+
+The page has the tabs Server, Mods, Files and Stats, and one each for NarcoNet and SVM if they are installed. In a wide window you can drag a card by its title and resize it from its lower right corner. The **⋯** button on a card does the same with the keyboard. Each browser remembers its own layout, and **Reset layout** puts back the open tab. In a narrow window, such as on a phone, the cards are below each other.
+
+## Players online
+
+The **Stats** tab shows how many players are online, with their level and the map they are on. This comes from Fika and is renewed every 15 seconds. Fika's headless clients are not counted.
+
 ## Server usage
 
-The page shows how busy the processor is, and how much memory and storage are used. The first number in each line is for the whole computer. With Docker Desktop on Windows, that is Docker's own Linux system. The sizes of profiles, mods and backups are measured every 5 minutes.
+The **Stats** tab shows how busy the processor is, and how much memory and storage are used. The first number in each line is for the whole computer. With Docker Desktop on Windows, that is Docker's own Linux system. The sizes of profiles, mods and backups are measured every 5 minutes.
 
 ## NarcoNet
 
-If NarcoNet is installed, the page has a section for what it sends. SPT uses changes after a restart.
+If NarcoNet is installed, the page has a tab for what it sends. SPT uses changes after a restart.
 
 - For each client mod: **Everyone** gets it, **Players choose** (it is on at first), or **Don't send**. Clear **On headless** for mods that Fika headless clients do not need.
 - **Also send** is for other files, such as the settings of a mod. A folder is made the same as on the server, so players lose what else is in it.
@@ -98,6 +106,20 @@ If NarcoNet is installed, the page has a section for what it sends. SPT uses cha
 - Players who already have a mod keep it when you choose **Don't send**.
 - **Never send does not make a file secret.** Someone who knows its name can still download it from NarcoNet if a folder above it is in the settings, even one that is off. NarcoNet's own settings list `user/mods`, so this includes the settings of server mods. Remove `SPT_Runtime/user/mods` under **Also send** if you do not send server mods.
 - Only the lines you change are touched in NarcoNet's `config.yaml`, so your comments stay. You can still change the file under **Edit files**, which is the only way if it is JSON.
+
+## SVM
+
+If [SVM](https://github.com/GhostFenixx/svm-csharp) (Server Value Modifier) is installed, the page has a tab with the settings of its own program, Greed, which only runs on Windows.
+
+1. Turn on a section, and in it the groups you want. What is off changes nothing in the game.
+2. Change the settings. **↺** puts one back to its default, and **?** explains it.
+3. Type a name and choose **Save as new**, then **Use on the server**.
+4. Restart SPT.
+
+- Presets are SVM's own files. **Import a preset file** takes one that was made with Greed, and Greed opens one that you download.
+- Some settings change player profiles for good, such as the health of your PMC. Make a backup first.
+- SVM comes without its English texts. The first time you open the tab, the manager downloads them from SVM's project on GitHub. If that fails, or if you choose **English (short)**, the settings have the manager's own names. Other languages come from the installed SVM.
+- The page was made for SVM 2.3.0. It says so if you have another version, and leaves settings that it does not know as they are.
 
 ## Edit files
 
@@ -201,7 +223,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 ## Good to know
 
 - Do not mount `user/mods` as a volume of its own. The undo would fail.
-- The manager asks GitHub every 6 hours whether there is a new version. It sends nothing about your server.
+- The manager asks GitHub every 6 hours whether there is a new version. It sends nothing about your server. If SVM is installed, it also gets SVM's English texts from there once.
 - `data/manager` belongs to user 900 and only that user and root can read it.
 - Use a Linux disk for `data`, and not a folder from Windows (see [On Windows](#on-windows)).
 
@@ -216,7 +238,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 ## Licence
 
-The code in this project is under the [MIT licence](LICENSE.md). It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress) and [YamlDotNet](https://github.com/aaubry/YamlDotNet), which are MIT too.
+The code in this project is under the [MIT licence](LICENSE.md). It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress) and [YamlDotNet](https://github.com/aaubry/YamlDotNet), which are MIT too, and the page uses [GridStack](https://gridstackjs.com), also MIT.
 
 SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The image contains the SPT server as its team published it, so that licence applies to the image too. The manager downloads Fika from the Forge.
 

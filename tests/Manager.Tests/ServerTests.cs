@@ -408,6 +408,15 @@ public sealed class ServerTests : IDisposable
     }
 
     [Fact]
+    public void Log_leaves_out_the_managers_own_questions()
+    {
+        _log.Add("\x1B[36m[Client Request] /fika/api/players\x1B[0m");
+        _log.Add("[Client Request] /fika/api/headless\r");
+        _log.Add("[Client Request] /client/game/start");
+        Assert.Equal(["[Client Request] /client/game/start"], _log.Lines);
+    }
+
+    [Fact]
     public void Log_cuts_long_lines_and_marks_the_managers_own()
     {
         _log.Add(new string('x', 5000));
@@ -945,7 +954,7 @@ public sealed class ServerTests : IDisposable
     private static Task<T> Soon<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(10));
     private static Task Soon(Task task) => task.WaitAsync(TimeSpan.FromSeconds(10));
 
-    private static X509Certificate2 SelfSigned()
+    internal static X509Certificate2 SelfSigned()
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=SPT", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

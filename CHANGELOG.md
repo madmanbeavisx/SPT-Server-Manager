@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- New: the page uses the whole window and has tabs: Server, Mods, Files, Stats, and NarcoNet if it is installed.
+- New: cards that you can drag and resize. Each browser remembers its own layout, and **Reset layout** puts it back.
+- New: the Stats tab shows how many players are online, who they are and which map they are on.
+- New: an SVM tab, if SVM (Server Value Modifier) is installed. It has the presets and settings of SVM's own program, which only runs on Windows: make, change, import and download presets, and choose the one that the server uses.
+
 ## 1.2.0
 
 - New: the page shows how much processor time, memory and storage the server uses.

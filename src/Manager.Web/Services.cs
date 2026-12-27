@@ -7,6 +7,7 @@ using Manager.Core.Mods;
 using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
 using Manager.Core.Server;
+using Manager.Core.Svm;
 using Manager.Core.Updates;
 
 namespace Manager.Web;
@@ -42,13 +43,20 @@ internal static class Services
         services.AddSingleton<IFikaSetup, FikaSetup>();
         services.AddSingleton<IServerControl, ServerControl>();
         services.AddSingleton<IModChanges, ModChanges>();
+        services.AddSingleton<FileWrites>();
         services.AddSingleton<IFileEditing, FileEditing>();
         services.AddSingleton<SyncSettings>();
         services.AddSingleton<ISyncEditing, SyncEditing>();
+        services.AddSingleton(SvmCatalogue.Current);
+        services.AddSingleton<SvmPresets>();
+        services.AddSingleton<ISvmEnglish>(s => new SvmEnglish(
+            SvmEnglish.CreateClient(), s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ISvmEditing, SvmEditing>();
         services.AddSingleton<IUpdateChecker, UpdateChecker>();
         services.AddSingleton<IInstalledList, InstalledList>();
         services.AddSingleton<IModSearch, ModSearch>();
         services.AddSingleton(s => new UsageReader(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IOnlinePlayers>(s => new FikaPlayers(s.GetRequiredService<ManagerPaths>()));
         services.AddSingleton<IReleases>(_ => new GitHubReleases(GitHubReleases.CreateClient(), GitHubReleases.Address));
         services.AddSingleton(s => new UpdaterMailbox(Settings(s).UpdaterDir, s.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPanelUpdates, PanelUpdates>();

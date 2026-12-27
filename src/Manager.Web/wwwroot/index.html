@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SPT Server Manager</title>
+<link rel="stylesheet" href="lib/gridstack.css">
 <link rel="stylesheet" href="style.css">
+<script src="lib/gridstack.js" defer></script>
+<script src="layout.js" defer></script>
+<script src="svm.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -19,18 +23,31 @@
 </main>
 
 <div id="app" hidden>
-  <header>
-    <div>
-      <h1 id="versions">SPT</h1>
-      <p id="state" role="status"><span class="dot"></span><span id="state-text"></span></p>
+  <div id="top">
+    <header>
+      <div>
+        <h1 id="versions">SPT</h1>
+        <p id="state" role="status"><span class="dot"></span><span id="state-text"></span></p>
+      </div>
+      <div class="buttons">
+        <button id="start" class="main">Start</button>
+        <button id="stop">Stop</button>
+        <button id="restart">Restart</button>
+        <button id="signout" class="quiet">Sign out</button>
+      </div>
+    </header>
+    <div id="tabs">
+      <div role="tablist" aria-label="Parts of the panel">
+        <button type="button" role="tab" id="tab-server" aria-controls="panel-server">Server</button>
+        <button type="button" role="tab" id="tab-mods" aria-controls="panel-mods">Mods</button>
+        <button type="button" role="tab" id="tab-files" aria-controls="panel-files">Files</button>
+        <button type="button" role="tab" id="tab-stats" aria-controls="panel-stats">Stats</button>
+        <button type="button" role="tab" id="tab-narconet" aria-controls="panel-narconet" hidden>NarcoNet</button>
+        <button type="button" role="tab" id="tab-svm" aria-controls="panel-svm" hidden>SVM</button>
+      </div>
+      <button id="layout-reset" type="button" class="quiet">Reset layout</button>
     </div>
-    <div class="buttons">
-      <button id="start" class="main">Start</button>
-      <button id="stop">Stop</button>
-      <button id="restart">Restart</button>
-      <button id="signout" class="quiet">Sign out</button>
-    </div>
-  </header>
+  </div>
   <p id="offline" class="notice bad" hidden><span id="offline-text" role="alert"></span></p>
   <div id="message" class="notice bad" hidden>
     <span id="message-text" role="alert"></span>
@@ -55,113 +72,203 @@
   <p id="fika-missing" class="notice" hidden>Fika is not installed, so SPT is not started. <button id="fika-retry" data-change>Try again</button></p>
 
   <main>
-    <section>
-      <div class="title"><h2>Installed mods</h2><button id="update-all" data-change hidden>Update all</button></div>
-      <p id="mods-note" class="muted" hidden></p>
-      <ul id="mods"></ul>
-    </section>
-
-    <section>
-      <h2><label for="search">Add a mod</label></h2>
-      <form id="search-form" class="row" role="search">
-        <input id="search" type="search" placeholder="Search the Forge" autocomplete="off">
-        <button>Search</button>
-      </form>
-      <p id="search-note" class="muted" role="status"></p>
-      <ul id="results"></ul>
-      <div class="upload">
-        <span>Not on the Forge?</span>
-        <button id="upload" type="button">Upload a mod</button>
-        <input id="upload-file" type="file" accept=".zip,.7z" aria-label="Mod to upload" hidden>
-        <span class="muted">A zip or 7z of up to 1 GB, with <code>user/mods</code> or <code>BepInEx</code> inside.</span>
+    <div id="panel-server" role="tabpanel" aria-labelledby="tab-server" data-cards="server" hidden>
+      <div class="grid-stack-item" gs-id="log" gs-x="0" gs-y="0" gs-w="9" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>Log</h2>
+        <pre id="log" tabindex="0" aria-label="SPT log, last 200 lines"></pre>
+      </section>
       </div>
-    </section>
-
-    <section>
-      <h2>For your friends</h2>
-      <p class="muted">One zip with Fika and every client mod. They extract it into their SPT folder.</p>
-      <div class="buttons">
-        <a id="pack" class="button" download>Download player pack</a>
-        <button id="copy">Copy link</button>
-      </div>
-      <p id="local-link" class="muted" hidden>This link only works on this computer. To get one for your friends, open this page with the address they use.</p>
-      <p id="link" class="muted" hidden></p>
-    </section>
-
-    <section id="sync" hidden>
-      <h2>NarcoNet</h2>
-      <p class="muted">What NarcoNet sends to players when they start the game. SPT uses changes after a restart.</p>
-      <p id="sync-error" class="error" role="alert"></p>
-      <p id="sync-note" class="muted" role="status"></p>
-      <p id="sync-restart" hidden>SPT uses this after a restart, which ends any raid that is running. <button id="sync-restart-now" type="button">Restart SPT</button></p>
-      <div id="sync-settings">
-        <ul id="sync-mods"></ul>
-        <details>
-          <summary>Also send <span id="sync-send-count" class="muted"></span></summary>
-          <p class="muted">Other files and folders for players, such as the settings of a mod. A folder is made the same as on the server, so players lose what else is in it.</p>
-          <ul id="sync-send" class="paths"></ul>
-          <button type="button" data-add="send" data-change>Add file or folder</button>
-        </details>
-        <details>
-          <summary>Never send <span id="sync-never-count" class="muted"></span></summary>
-          <p class="muted">Files and folders that are not sent. Players who already have them keep them. This does not make a file secret.</p>
-          <ul id="sync-never" class="paths"></ul>
-          <button type="button" data-add="never" data-change>Add file or folder</button>
-        </details>
-        <details>
-          <summary>Not on headless <span id="sync-headless-count" class="muted"></span></summary>
-          <p class="muted">What Fika headless clients do not get. NarcoNet comes with a list of common mods.</p>
-          <ul id="sync-headless" class="paths"></ul>
-          <button type="button" data-add="headless" data-change>Add file or folder</button>
-        </details>
-        <button id="sync-undo" type="button" data-change>Undo last change</button>
-      </div>
-    </section>
-
-    <section>
-      <h2>Edit files</h2>
-      <p class="muted">Settings of your mods and of SPT itself.</p>
-      <div class="row">
-        <input id="file-filter" type="search" placeholder="Filter by name" autocomplete="off" aria-label="Filter the files by name">
-        <select id="file" aria-label="File to edit"></select>
-      </div>
-      <p id="files-note" class="muted" role="status"></p>
-      <div id="editor" hidden>
-        <p><label for="file-text" id="file-name" class="name"></label></p>
-        <textarea id="file-text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+      <div class="grid-stack-item" gs-id="pack" gs-x="9" gs-y="0" gs-w="3" gs-h="8" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>For your friends</h2>
+        <p class="muted">One zip with Fika and every client mod. They extract it into their SPT folder.</p>
         <div class="buttons">
-          <button id="file-save" type="button" class="main" data-change>Save</button>
-          <button id="file-undo" type="button" data-change>Undo last save</button>
-          <button id="file-close" type="button">Close</button>
+          <a id="pack" class="button" download>Download player pack</a>
+          <button id="copy">Copy link</button>
         </div>
-        <p id="file-error" class="error" role="alert"></p>
-        <p id="file-note" class="muted" role="status"></p>
-        <p id="file-restart" hidden>SPT uses it after a restart, which ends any raid that is running. <button id="file-restart-now" type="button">Restart SPT</button></p>
+        <p id="local-link" class="muted" hidden>This link only works on this computer. To get one for your friends, open this page with the address they use.</p>
+        <p id="link" class="muted" hidden></p>
+      </section>
       </div>
-    </section>
-
-    <section id="usage" hidden>
-      <h2>Server usage</h2>
-      <dl>
-        <dt id="cpu-name">CPU</dt><dd><meter id="cpu" min="0" max="1" low="0.8" high="0.95" optimum="0" aria-labelledby="cpu-name"></meter><span id="cpu-text"></span></dd>
-        <dt id="memory-name">Memory</dt><dd><meter id="memory" min="0" max="1" low="0.85" high="0.95" optimum="0" aria-labelledby="memory-name"></meter><span id="memory-text"></span></dd>
-        <dt id="disk-name">Storage</dt><dd><meter id="disk" min="0" max="1" low="0.85" high="0.95" optimum="0" aria-labelledby="disk-name"></meter><span id="disk-text"></span></dd>
-      </dl>
-    </section>
-
-    <section>
-      <h2>SPT's own panel</h2>
-      <p><a id="panel" target="_blank" rel="noopener noreferrer">Open the panel</a> to change game settings and profiles.
-        The first sign-in is <code>spt</code> with the password <code id="panel-password"></code>, then SPT asks for a new one.
-        Your browser will warn about the certificate, because SPT makes its own.</p>
-    </section>
-
-    <section>
-      <h2>Log</h2>
-      <pre id="log" tabindex="0" aria-label="SPT log, last 200 lines"></pre>
-    </section>
+      <div class="grid-stack-item" gs-id="panel" gs-x="9" gs-y="8" gs-w="3" gs-h="9" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>SPT's own panel</h2>
+        <p><a id="panel" target="_blank" rel="noopener noreferrer">Open the panel</a> to change game settings and profiles.
+          The first sign-in is <code>spt</code> with the password <code id="panel-password"></code>, then SPT asks for a new one.
+          Your browser will warn about the certificate, because SPT makes its own.</p>
+      </section>
+      </div>
+    </div>
+    <div id="panel-mods" role="tabpanel" aria-labelledby="tab-mods" data-cards="mods" hidden>
+      <div class="grid-stack-item" gs-id="installed" gs-x="0" gs-y="0" gs-w="7" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <div class="title"><h2>Installed mods</h2><button id="update-all" data-change hidden>Update all</button></div>
+        <p id="mods-note" class="muted" hidden></p>
+        <ul id="mods"></ul>
+      </section>
+      </div>
+      <div class="grid-stack-item" gs-id="add" gs-x="7" gs-y="0" gs-w="5" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2><label for="search">Add a mod</label></h2>
+        <form id="search-form" class="row" role="search">
+          <input id="search" type="search" placeholder="Search the Forge" autocomplete="off">
+          <button>Search</button>
+        </form>
+        <p id="search-note" class="muted" role="status"></p>
+        <ul id="results"></ul>
+        <div class="upload">
+          <span>Not on the Forge?</span>
+          <button id="upload" type="button">Upload a mod</button>
+          <input id="upload-file" type="file" accept=".zip,.7z" aria-label="Mod to upload" hidden>
+          <span class="muted">A zip or 7z of up to 1 GB, with <code>user/mods</code> or <code>BepInEx</code> inside.</span>
+        </div>
+      </section>
+      </div>
+    </div>
+    <div id="panel-files" role="tabpanel" aria-labelledby="tab-files" data-cards="files" hidden>
+      <div class="grid-stack-item" gs-id="files" gs-x="0" gs-y="0" gs-w="12" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>Edit files</h2>
+        <p class="muted">Settings of your mods and of SPT itself.</p>
+        <div class="row">
+          <input id="file-filter" type="search" placeholder="Filter by name" autocomplete="off" aria-label="Filter the files by name">
+          <select id="file" aria-label="File to edit"></select>
+        </div>
+        <p id="files-note" class="muted" role="status"></p>
+        <div id="editor" hidden>
+          <p><label for="file-text" id="file-name" class="name"></label></p>
+          <textarea id="file-text" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+          <div class="buttons">
+            <button id="file-save" type="button" class="main" data-change>Save</button>
+            <button id="file-undo" type="button" data-change>Undo last save</button>
+            <button id="file-close" type="button">Close</button>
+          </div>
+          <p id="file-error" class="error" role="alert"></p>
+          <p id="file-note" class="muted" role="status"></p>
+          <p id="file-restart" hidden>SPT uses it after a restart, which ends any raid that is running. <button id="file-restart-now" type="button">Restart SPT</button></p>
+        </div>
+      </section>
+      </div>
+    </div>
+    <div id="panel-stats" role="tabpanel" aria-labelledby="tab-stats" data-cards="stats" hidden>
+      <div class="grid-stack-item" gs-id="usage" gs-x="0" gs-y="0" gs-w="6" gs-h="8" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content" id="usage">
+        <h2>Server usage</h2>
+        <dl>
+          <dt id="cpu-name">CPU</dt><dd><meter id="cpu" min="0" max="1" low="0.8" high="0.95" optimum="0" aria-labelledby="cpu-name"></meter><span id="cpu-text"></span></dd>
+          <dt id="memory-name">Memory</dt><dd><meter id="memory" min="0" max="1" low="0.85" high="0.95" optimum="0" aria-labelledby="memory-name"></meter><span id="memory-text"></span></dd>
+          <dt id="disk-name">Storage</dt><dd><meter id="disk" min="0" max="1" low="0.85" high="0.95" optimum="0" aria-labelledby="disk-name"></meter><span id="disk-text"></span></dd>
+        </dl>
+      </section>
+      </div>
+      <div class="grid-stack-item" gs-id="players" gs-x="6" gs-y="0" gs-w="6" gs-h="12" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>Players online</h2>
+        <p id="players-note" role="status">Checking…</p>
+        <ul id="players"></ul>
+      </section>
+      </div>
+    </div>
+    <div id="panel-narconet" role="tabpanel" aria-labelledby="tab-narconet" data-cards="narconet" hidden>
+      <div class="grid-stack-item" gs-id="narconet" gs-x="0" gs-y="0" gs-w="12" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content" id="sync">
+        <h2>NarcoNet</h2>
+        <p class="muted">What NarcoNet sends to players when they start the game. SPT uses changes after a restart.</p>
+        <p id="sync-error" class="error" role="alert"></p>
+        <p id="sync-note" class="muted" role="status"></p>
+        <p id="sync-restart" hidden>SPT uses this after a restart, which ends any raid that is running. <button id="sync-restart-now" type="button">Restart SPT</button></p>
+        <div id="sync-settings">
+          <ul id="sync-mods"></ul>
+          <details>
+            <summary>Also send <span id="sync-send-count" class="muted"></span></summary>
+            <p class="muted">Other files and folders for players, such as the settings of a mod. A folder is made the same as on the server, so players lose what else is in it.</p>
+            <ul id="sync-send" class="paths"></ul>
+            <button type="button" data-add="send" data-change>Add file or folder</button>
+          </details>
+          <details>
+            <summary>Never send <span id="sync-never-count" class="muted"></span></summary>
+            <p class="muted">Files and folders that are not sent. Players who already have them keep them. This does not make a file secret.</p>
+            <ul id="sync-never" class="paths"></ul>
+            <button type="button" data-add="never" data-change>Add file or folder</button>
+          </details>
+          <details>
+            <summary>Not on headless <span id="sync-headless-count" class="muted"></span></summary>
+            <p class="muted">What Fika headless clients do not get. NarcoNet comes with a list of common mods.</p>
+            <ul id="sync-headless" class="paths"></ul>
+            <button type="button" data-add="headless" data-change>Add file or folder</button>
+          </details>
+          <button id="sync-undo" type="button" data-change>Undo last change</button>
+        </div>
+      </section>
+      </div>
+    </div>
+    <div id="panel-svm" role="tabpanel" aria-labelledby="tab-svm" data-cards="svm" hidden>
+      <div class="grid-stack-item" gs-id="presets" gs-x="0" gs-y="0" gs-w="4" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content" id="svm-presets">
+        <h2>SVM presets</h2>
+        <p id="svm-active"></p>
+        <p id="svm-version" class="muted"></p>
+        <p id="svm-error" class="error" role="alert"></p>
+        <p id="svm-note" class="muted" role="status"></p>
+        <p id="svm-restart" hidden>SPT uses this after a restart, which ends any raid that is running. <button id="svm-restart-now" type="button">Restart SPT</button></p>
+        <label for="svm-preset">Open preset</label>
+        <select id="svm-preset"></select>
+        <p id="svm-unsaved" class="warn" role="status"></p>
+        <div class="buttons">
+          <button id="svm-save" type="button" class="main" data-change>Save</button>
+          <button id="svm-use" type="button" data-change>Use on the server</button>
+          <button id="svm-undo" type="button" data-change>Undo last save</button>
+          <a id="svm-download" class="button" download>Download</a>
+          <button id="svm-delete" type="button" data-change>Delete</button>
+        </div>
+        <form id="svm-as">
+          <label for="svm-name">Save as a new preset</label>
+          <div class="row">
+            <input id="svm-name" maxlength="60" autocomplete="off" placeholder="Name">
+            <button data-change>Save as new</button>
+          </div>
+        </form>
+        <label for="svm-notes">Notes</label>
+        <textarea id="svm-notes" rows="3"></textarea>
+        <div class="buttons">
+          <button id="svm-import" type="button" data-change>Import a preset file</button>
+          <button id="svm-none" type="button" data-change>Use no preset</button>
+          <input id="svm-file" type="file" accept=".json" hidden>
+        </div>
+        <label for="svm-language">Names of the settings</label>
+        <select id="svm-language"></select>
+        <p id="svm-words-note" class="muted"></p>
+      </section>
+      </div>
+      <div class="grid-stack-item" gs-id="settings" gs-x="4" gs-y="0" gs-w="8" gs-h="18" gs-min-w="4" gs-min-h="6">
+      <section class="grid-stack-item-content" id="svm-settings">
+        <h2>SVM settings</h2>
+        <div id="svm-tools" class="row">
+          <input id="svm-search" type="search" aria-label="Search all settings" placeholder="Search all settings">
+          <label><input id="svm-only" type="checkbox"> Only changed ones</label>
+        </div>
+        <p id="svm-found" class="muted" role="status"></p>
+        <div id="svm-area">
+          <nav id="svm-sections" aria-label="Sections"></nav>
+          <div id="svm-list"></div>
+        </div>
+      </section>
+      </div>
+    </div>
   </main>
   <footer class="muted">SPT Server Manager <span id="own-version"></span></footer>
+</div>
+
+<div id="card-menu" popover role="group" aria-labelledby="card-menu-name">
+  <p id="card-menu-name" class="name"></p>
+  <div class="grid">
+    <button type="button" data-move="left">Move left</button><button type="button" data-move="right">Move right</button>
+    <button type="button" data-move="up">Move up</button><button type="button" data-move="down">Move down</button>
+    <button type="button" data-move="wider">Wider</button><button type="button" data-move="narrower">Narrower</button>
+    <button type="button" data-move="taller">Taller</button><button type="button" data-move="shorter">Shorter</button>
+  </div>
+  <p id="card-menu-note" class="muted" role="status"></p>
 </div>
 
 <dialog id="confirm" aria-labelledby="confirm-title">

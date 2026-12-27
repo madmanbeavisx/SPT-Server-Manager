@@ -30,6 +30,9 @@ public record ManagerPaths(string SptDir, string DataDir)
     /// <summary>For each file edited on the page, what it was before.</summary>
     public string Edits => Path.Combine(DataDir, "edits");
 
+    /// <summary>SVM's own English texts, from its author's project.</summary>
+    public string SvmEnglish => Path.Combine(DataDir, "svm-english.xaml");
+
     /// <summary>The player pack and what belongs to it.</summary>
     public string Pack => Path.Combine(DataDir, "pack");
 

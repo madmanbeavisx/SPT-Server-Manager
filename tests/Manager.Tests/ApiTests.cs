@@ -437,6 +437,9 @@ public sealed partial class ApiTests : IAsyncDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/app.js")]
+    [InlineData("/layout.js")]
+    [InlineData("/svm.js")]
+    [InlineData("/lib/gridstack.js")]
     [InlineData("/style.css")]
     public async Task Page_is_asked_for_again_after_an_update(string path)
     {

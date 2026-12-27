@@ -8,6 +8,7 @@ using Manager.Core;
 using Manager.Core.Forge;
 using Manager.Core.Mods;
 using Manager.Core.Server;
+using Manager.Core.Svm;
 using Manager.Core.Updates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -32,6 +33,8 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
     public LogSpy Logs { get; } = new();
 
     public IReleases Releases { get; init; } = new NoReleases();
+    public IOnlinePlayers Players { get; init; } = new NobodyKnown();
+    public ISvmEnglish English { get; init; } = new FakeEnglish(null);
     public string? UpdaterDir { get; init; }
 
     /// <summary>Null to have it read from SPT's files.</summary>
@@ -56,6 +59,8 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
             services.AddSingleton<IForgeClient>(Forge);
             services.AddSingleton<IServerProcess>(Spt);
             services.AddSingleton(Releases);
+            services.AddSingleton(Players);
+            services.AddSingleton(English);
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton<ILoggerProvider>(Logs);
             services.AddSingleton<IStartupFilter, AddressFilter>();
@@ -157,6 +162,12 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
 internal sealed class NoReleases : IReleases
 {
     public Task<Release?> NewestAsync(CancellationToken ct) => Task.FromResult<Release?>(null);
+}
+
+/// <summary>So that no test asks an SPT that happens to run on this computer.</summary>
+internal sealed class NobodyKnown : IOnlinePlayers
+{
+    public Task<IReadOnlyList<OnlinePlayer>?> ReadAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<OnlinePlayer>?>(null);
 }
 
 /// <summary>Everything written to the application's log.</summary>

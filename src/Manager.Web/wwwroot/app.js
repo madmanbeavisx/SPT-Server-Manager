@@ -28,6 +28,9 @@ let sync = null; // NarcoNet's settings as the server last sent them.
 let syncNumber = 0;
 let ownVersion = null; // Of the manager that this page came from.
 let wasAway = true; // The manager may have been replaced since the last answer.
+let usageTimer = 0;
+let playersAsked = 0;
+let logAtEnd = true; // Whether to follow the log.
 let picker = null; // The list to add to, the open folder and what is ticked.
 
 let fileState = null; // SPT's state when the files were listed. Mods can make new ones when SPT starts.
@@ -66,7 +69,7 @@ async function api(path, body) {
     throw new Error('Sign in again.');
   }
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(data?.message ?? 'Something went wrong.');
+  if (!response.ok) throw Object.assign(new Error(data?.message ?? 'Something went wrong.'), { status: response.status });
   return data;
 }
 
@@ -191,6 +194,7 @@ async function loadFiles() {
   fileGroups = (await api('files')).groups;
   showFiles();
   await loadSync();
+  await svm.load();
 }
 
 function showFiles() {
@@ -267,6 +271,7 @@ async function changeFile(action, note) {
     showFile(file, file.trouble ? '' : note);
     if (typed !== sent) $('file-text').value = typed;
     if (sync?.installed) loadSync().catch(() => {}); // It may be NarcoNet's file. The next load tries again.
+    svm.load().catch(() => {}); // Or one of SVM.
     if (file.trouble) return;
     if (path.startsWith('client/')) setText('file-note', `${note} Players get it with the new player pack, or from your sync mod.`);
     else if (status?.state === 'running') $('file-restart').hidden = false;
@@ -401,16 +406,34 @@ function showUsage(use) {
     : `${inGb(use.memory)} of ${inGb(use.memoryTotal)} GB used` + more(use.ownMemory, 'by SPT and this panel'));
   show('disk', share(use.disk, use.diskTotal), use.diskTotal === null ? 'Not known'
     : `${inGb(use.disk)} of ${inGb(use.diskTotal)} GB used` + more(use.sptSize, 'for profiles and mods') + more(use.backupsSize, 'for backups'));
-  $('usage').hidden = false;
 }
 
 async function pollUsage() {
   try {
-    if (!document.hidden && !$('app').hidden) showUsage(await api('usage'));
+    if (!document.hidden && !$('app').hidden && layout.current() === 'stats') {
+      const askPlayers = Date.now() - playersAsked >= 15000; // Less often, because SPT writes each question to its log files.
+      if (askPlayers) playersAsked = Date.now();
+      const [use, online] = await Promise.all([api('usage'), askPlayers && api('players')]);
+      showUsage(use);
+      if (online) showPlayers(online.players);
+    }
   } catch {
     // The status poll says when the manager is away.
   }
-  setTimeout(pollUsage, 5000);
+  clearTimeout(usageTimer);
+  usageTimer = setTimeout(pollUsage, 5000);
+}
+
+// Null if it is not known who plays.
+function showPlayers(players) {
+  setText('players-note', players
+    ? players.length === 0 ? 'Nobody is online.' : players.length === 1 ? '1 player is online.' : `${players.length} players are online.`
+    : status?.state === 'running' ? 'Fika does not say who is online.' : 'SPT is not running.');
+  $('players').replaceChildren(...(players ?? []).map(player => {
+    const item = el('li');
+    item.append(el('span', player.name, 'name'), el('span', `Level ${player.level} · ${player.place ?? 'In the menu or on another map'}`, 'muted'));
+    return item;
+  }));
 }
 
 // ---- NarcoNet ----
@@ -430,7 +453,7 @@ async function loadSync() {
 
 function showSync(answer) {
   sync = answer;
-  $('sync').hidden = !sync.installed;
+  layout.offer('narconet', sync.installed);
   setText('sync-error', sync.trouble ?? '');
   $('sync-settings').hidden = !sync.mods;
   if (!sync.mods) return;
@@ -673,11 +696,10 @@ async function reloadMods() {
 }
 
 async function showLog() {
+  if (layout.current() !== 'server') return;
   const { lines } = await api('log');
-  const log = $('log');
-  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   setText('log', lines.join('\n'));
-  if (atEnd) log.scrollTop = log.scrollHeight;
+  if (logAtEnd) $('log').scrollTop = $('log').scrollHeight;
 }
 
 // Loads the mods again in any case: a quick change can be over before the next poll, and one can begin although its
@@ -767,7 +789,7 @@ $('picker-text').addEventListener('input', showChosen);
 $('picker-text').addEventListener('keydown', event => { if (event.key === 'Enter' && !$('picker-add').disabled) addChosen(); });
 $('picker-add').addEventListener('click', addChosen);
 $('picker-cancel').addEventListener('click', () => $('picker').close());
-window.addEventListener('beforeunload', event => { if (unsaved()) event.preventDefault(); });
+window.addEventListener('beforeunload', event => { if (unsaved() || svm.unsaved()) event.preventDefault(); });
 $('confirm-no').addEventListener('click', () => $('confirm').close());
 $('confirm-yes').addEventListener('click', () => {
   $('confirm').close();
@@ -792,5 +814,17 @@ $('copy').addEventListener('click', async () => {
 });
 $('local-link').hidden = !/^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
 
+$('log').addEventListener('scroll', () => {
+  const log = $('log');
+  if (log.clientHeight) logAtEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40; // Not while its tab is closed.
+});
+document.addEventListener('tabchange', () => {
+  if ($('app').hidden) return;
+  if (layout.current() === 'stats') pollUsage();
+  if (layout.current() === 'server') showLog().catch(() => {}); // The next poll tries again.
+});
+
+svm.listen();
+layout.start();
 showApp();
-setTimeout(pollUsage, 1000);
+pollUsage();

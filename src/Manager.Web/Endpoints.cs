@@ -1,9 +1,13 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Manager.Core.Files;
 using Manager.Core.Host;
 using Manager.Core.Mods;
 using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
 using Manager.Core.Server;
+using Manager.Core.Svm;
 using Microsoft.Net.Http.Headers;
 
 namespace Manager.Web;
@@ -18,6 +22,16 @@ internal static class Endpoints
     private sealed record ApplyRequest(Guid PlanId);
 
     private sealed record SaveRequest(string? Path, string? Text, string? Version);
+
+    /// <param name="Version">Null for a new preset.</param>
+    private sealed record SvmRequest(
+        string? Name, string? Version, string? From, Dictionary<string, JsonElement>? Values, string? Notes, string? Text);
+
+    private static readonly JsonSerializerOptions SvmFormat = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
     private sealed record SyncRequest(string? Version, string? Action, string? Mod, string? Value, string? List, string[]? Paths);
 
@@ -34,6 +48,7 @@ internal static class Endpoints
         api.MapGet("/log", (IServerProcess server) => new { lines = server.Log });
 
         api.MapGet("/usage", (UsageReader usage) => usage.Read());
+        api.MapGet("/players", async (IOnlinePlayers online, CancellationToken ct) => new { players = await online.ReadAsync(ct) });
         api.MapGet("/panel", (IPanelUpdates panel) => panel.GetAsync());
         api.MapPost("/panel/update", (IPanelUpdates panel) => { panel.Begin(); return Begun(); });
 
@@ -61,6 +76,23 @@ internal static class Endpoints
             Sync(await sync.ChangeAsync(ChangeOf(request), request.Version ?? ""), text));
         api.MapPost("/sync/undo", async (SyncRequest request, ISyncEditing sync, UserText text) =>
             Sync(await sync.UndoAsync(request.Version ?? ""), text));
+
+        api.MapGet("/svm", (ISvmEditing svm, SvmCatalogue catalogue) => svm.Find() is { } view
+            ? Results.Json(new { installed = true, view.Version, madeFor = catalogue.Version, view.Active, view.Presets, view.Languages }, SvmFormat)
+            : Results.Ok(new { installed = false }));
+        api.MapGet("/svm/screen", async (string? language, ISvmEditing svm, CancellationToken ct) =>
+            Results.Json(await svm.ScreenAsync(language ?? "", ct), SvmFormat));
+        api.MapGet("/svm/preset", (string? name, ISvmEditing svm) => svm.Open(name ?? ""));
+        api.MapGet("/svm/file", (string? name, ISvmEditing svm) =>
+            Results.File(Encoding.UTF8.GetBytes(svm.Export(name ?? "")), "application/json", name + ".json"));
+        api.MapPost("/svm/save", (SvmRequest request, ISvmEditing svm) => request.Version is { } version
+            ? svm.SaveAsync(NameOf(request), version, request.Values ?? [], request.Notes ?? "")
+            : svm.CreateAsync(NameOf(request), request.From, request.Values ?? [], request.Notes ?? ""));
+        api.MapPost("/svm/import", (SvmRequest request, ISvmEditing svm) =>
+            svm.ImportAsync(NameOf(request), request.Text ?? throw BadRequest("There is no preset in this file.")));
+        api.MapPost("/svm/undo", (SvmRequest request, ISvmEditing svm) => svm.UndoAsync(NameOf(request), request.Version ?? ""));
+        api.MapPost("/svm/use", async (SvmRequest request, ISvmEditing svm) => { await svm.UseAsync(request.Name); return Done(); });
+        api.MapPost("/svm/delete", async (SvmRequest request, ISvmEditing svm) => { await svm.DeleteAsync(NameOf(request)); return Done(); });
 
         api.MapPost("/fika/retry", (IModChanges changes) => { changes.RetryFika(); return Begun(); });
     }
@@ -100,6 +132,8 @@ internal static class Endpoints
 
         return Planned(await changes.PlanAsync(kind, modIds, ct));
     }
+
+    private static string NameOf(SvmRequest request) => request.Name ?? throw BadRequest("Choose a preset.");
 
     private static FileText Text(FileText file, UserText text) =>
         file.Trouble is null ? file : file with { Trouble = text.Clean(file.Trouble) };

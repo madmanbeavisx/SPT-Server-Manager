@@ -39,6 +39,23 @@ public sealed partial class ApiTests
         Assert.True((await app.GetAsync("usage")).Json.GetProperty("diskTotal").GetInt64() > 0);
     }
 
+    private sealed class SomePlayers : Manager.Core.Server.IOnlinePlayers
+    {
+        public Task<IReadOnlyList<Manager.Core.Server.OnlinePlayer>?> ReadAsync(CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<Manager.Core.Server.OnlinePlayer>?>([new("Zoe", 12, "Woods")]);
+    }
+
+    [Fact]
+    public async Task Players_need_the_password()
+    {
+        var app = new ManagerApp(_temp) { Players = new SomePlayers() };
+        _apps.Add(app);
+        app.WithFika();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.GetAsync("players")).Code);
+        await app.SignedInAsync();
+        Assert.Equal("""{"players":[{"name":"Zoe","level":12,"place":"Woods"}]}""", (await app.GetAsync("players")).Json.GetRawText());
+    }
+
     [Fact]
     public async Task A_new_version_is_shown_and_the_button_only_with_an_updater()
     {

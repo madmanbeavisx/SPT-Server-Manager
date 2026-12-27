@@ -1,28 +1,9 @@
-using System.Net.Security;
-
 namespace Manager.Core.Server;
 
 /// <summary>Calls SPT's health address on this machine.</summary>
-public sealed class SptHealthProbe : IHealthProbe, IDisposable
+public sealed class SptHealthProbe(int port = SptAddress.Port) : IHealthProbe, IDisposable
 {
-    private readonly HttpClient _http;
-
-    public SptHealthProbe(int port = 6969)
-    {
-        var handler = new SocketsHttpHandler
-        {
-            // SPT makes its own certificate, so none can be checked. That is only safe because this client
-            // calls this one address: no redirects and no proxy.
-            SslOptions = new SslClientAuthenticationOptions { RemoteCertificateValidationCallback = (_, _, _, _) => true },
-            AllowAutoRedirect = false,
-            UseProxy = false,
-        };
-        _http = new HttpClient(handler)
-        {
-            BaseAddress = new Uri($"https://localhost:{port}/"),
-            Timeout = TimeSpan.FromSeconds(5),
-        };
-    }
+    private readonly HttpClient _http = SptAddress.CreateClient(port);
 
     public async Task<bool> IsHealthyAsync(CancellationToken ct)
     {
