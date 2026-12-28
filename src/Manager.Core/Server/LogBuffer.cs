@@ -24,7 +24,7 @@ public sealed partial class LogBuffer
 
     public void Add(string line)
     {
-        line = TerminalCodes().Replace(line, "").TrimEnd('\r');
+        line = WithoutCodes(line);
         if (OwnRequests.Contains(line.Trim())) return;
         if (line.Length > MaxLength) line = line[..MaxLength];
         lock (_lock)
@@ -33,6 +33,8 @@ public sealed partial class LogBuffer
             if (_lines.Count > MaxLines) _lines.Dequeue();
         }
     }
+
+    internal static string WithoutCodes(string line) => TerminalCodes().Replace(line, "").TrimEnd('\r');
 
     public void AddFromManager(string message) => Add("[manager] " + message);
 

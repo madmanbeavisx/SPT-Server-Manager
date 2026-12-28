@@ -6,7 +6,8 @@ namespace Manager.Web;
 
 internal sealed record ManagerStatus(
     string State, DateTimeOffset? RunningSince, string SptVersion, string? FikaVersion, bool Busy, string? Step,
-    string? LastError, string PanelPassword, string PackCode, bool ModsRejected, string ManagerVersion);
+    string? LastError, string PanelPassword, string PackCode, bool ModsRejected, string? RejectionReason,
+    string ManagerVersion);
 
 internal interface IStatusReader
 {
@@ -37,6 +38,7 @@ internal sealed class StatusReader(
         return new ManagerStatus(
             server.State.ToString().ToLowerInvariant(), server.RunningSince, settings.SptVersion, _fika.Item1,
             operation is not null, operation is null ? null : runner.Step ?? operation.Step,
-            error, spt.PanelStartPassword, pack.Code, server.ModsRejected, PanelUpdates.Own.ToString());
+            error, spt.PanelStartPassword, pack.Code, server.ModsRejected,
+            server.RejectionReason is { } reason ? text.Clean(reason) : null, PanelUpdates.Own.ToString());
     }
 }

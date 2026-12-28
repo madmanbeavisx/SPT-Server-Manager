@@ -219,7 +219,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 - **"Not running properly":** SPT stopped by itself, or could not be stopped. Read the log on the page. You can click Stop, remove the last mod, then click Start.
 - **A mod is listed but does nothing:** SPT skips a mod it cannot read and loads the others. The log says so when SPT starts.
-- **"SPT does not accept one of the mods":** SPT then loads no mods at all, not even Fika. The log names the mod. Remove or update it, then restart SPT.
+- **"SPT does not accept one of the mods":** SPT then loads no mods at all, not even Fika. The page shows what SPT said about it. Remove or update it, then restart SPT.
 - **"The last undo is not finished":** run `docker compose restart`. The manager finishes it before SPT starts.
 - **"Access to the path … is denied":** a mod made a file that the manager cannot read. `docker compose restart` repairs the rights.
 - **The disk is full:** free some space, then run `docker compose restart`.

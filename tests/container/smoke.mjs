@@ -499,6 +499,7 @@ const scenarios = {
     check('an uploaded mod that crashes SPT is undone',
       /previous mods are back/.test(status.lastError) && status.state === 'running', status.lastError);
     status = await server.apply(await server.upload(oldMod, 'old.zip'));
+    check('the page has the reason SPT gave', /SPT says: .*smoke.*not compatible/i.test(status.lastError), status.lastError);
     check('an uploaded mod for an older SPT is undone too', /does not accept/.test(status.lastError)
       && /previous mods are back/.test(status.lastError) && !status.modsRejected, status.lastError);
     const lastStart = (await server.log()).split('[manager] Starting SPT.').pop();

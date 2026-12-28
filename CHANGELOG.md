@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- Fixed: when SPT does not accept a mod, the page now shows the reason SPT gave. Before, it pointed to the log, where the restart with the previous mods had already pushed the reason out.
+
 ## 1.4.0
 
 - SPT 5.0.1 instead of 5.0.0. Players need it too. What changed: https://github.com/sp-tushonka/build/releases/tag/5.0.1

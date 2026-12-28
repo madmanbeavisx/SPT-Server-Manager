@@ -29,6 +29,8 @@ internal sealed class FakeServer(TimeProvider time, LogBuffer log) : IServerProc
 
     public bool ModsRejected => false;
 
+    public string? RejectionReason => null;
+
     public IReadOnlyList<string> Log => log.Lines;
 
     public Task StartAsync(CancellationToken ct)

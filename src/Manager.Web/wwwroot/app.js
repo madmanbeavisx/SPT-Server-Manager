@@ -125,6 +125,7 @@ function showStatus() {
   $('restart').disabled = busy || state !== 'running';
   $('busy').hidden = !busy && !planning;
   setText('busy', busy ? `${status.step ?? 'Working'}…` : planning ? uploadText || 'Checking…' : '');
+  setText('mods-rejected-why', status.rejectionReason ? `SPT says: ${status.rejectionReason}` : 'The log says which mod and why.');
   $('mods-rejected').hidden = busy || !status.modsRejected;
   $('fika-missing').hidden = busy || Boolean(status.fikaVersion);
   $('panel').href = `https://${location.hostname}:6969/`;

@@ -138,7 +138,8 @@ public class ChangeRunner(
             if (spt.WasRunning) _step = Starting;
             if (!await spt.StartAgainAsync(ct))
                 throw new ChangeFailedException(spt.ModsRejected
-                    ? "SPT does not accept the changed mods, and would run without any mod. The log says why."
+                    ? "SPT does not accept the changed mods, and would run without any mod. "
+                        + (spt.RejectionReason is { } reason ? $"SPT says: {reason}" : "The log says why.")
                     : "SPT did not start with the changed mods.");
         }
         catch (Exception e) when (ct.IsCancellationRequested)

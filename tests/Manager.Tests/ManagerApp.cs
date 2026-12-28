@@ -202,6 +202,7 @@ internal sealed class FakeSpt : IServerProcess
     public ServerState State { get => (ServerState)_state; set => _state = (int)value; }
     public DateTimeOffset? RunningSince => State == ServerState.Running ? new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) : null;
     public bool ModsRejected { get; set; }
+    public string? RejectionReason { get; set; }
     public Action<FakeSpt>? OnStart { get; set; }
     public IReadOnlyList<string> Log { get; set; } = [];
 

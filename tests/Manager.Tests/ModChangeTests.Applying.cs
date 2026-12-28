@@ -257,6 +257,22 @@ public sealed partial class ModChangeTests
     }
 
     [Fact]
+    public async Task The_reason_SPT_gave_is_in_the_message_after_the_undo()
+    {
+        await InstallOldMods();
+        _server.OnStart = () =>
+        {
+            var first = _server.Calls.Count(c => c == "start") == 1;
+            _server.ModsRejected = first;
+            _server.RejectionReason = first ? "Mod: A-B requires: Fika to be installed." : null;
+        };
+
+        Assert.Equal("SPT does not accept the changed mods, and would run without any mod. "
+            + "SPT says: Mod: A-B requires: Fika to be installed. The previous mods are back. SPT is running again.",
+            await Failure(ServerPlan()));
+    }
+
+    [Fact]
     public async Task A_change_is_kept_if_SPT_rejected_the_mods_before_it_too()
     {
         await InstallOldMods();
@@ -874,6 +890,7 @@ public sealed partial class ModChangeTests
         public ServerState State { get; set; } = ServerState.Stopped;
         public DateTimeOffset? RunningSince => null;
         public bool ModsRejected { get; set; }
+        public string? RejectionReason { get; set; }
         public IReadOnlyList<string> Log => [];
 
         public Task StartAsync(CancellationToken ct)

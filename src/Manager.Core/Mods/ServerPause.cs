@@ -35,6 +35,9 @@ internal sealed class ServerPause(IServerProcess server, bool start = false)
     /// </summary>
     public bool ModsRejected => !_rejectedBefore && server.ModsRejected;
 
+    /// <summary>What SPT said about the mods it does not accept. Read it before the next start.</summary>
+    public string? RejectionReason => server.RejectionReason;
+
     /// <summary>Files may only be changed after this returned true.</summary>
     public async Task<bool> StopAsync(CancellationToken ct)
     {

@@ -10,9 +10,6 @@ public sealed class SptServerProcess(
 {
     private const string Helper = "/usr/local/bin/spt-ctl";
 
-    // SPT's own words. The container has no other language set, so they are in English.
-    private const string NoMods = "NO MODS WILL BE LOADED";
-
     private static readonly TimeSpan HealthEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan KillLimit = TimeSpan.FromSeconds(10);
@@ -36,7 +33,12 @@ public sealed class SptServerProcess(
 
     public bool ModsRejected
     {
-        get { lock (_lock) return _state is ServerState.Starting or ServerState.Running && _run?.ModsRejected == true; }
+        get { lock (_lock) return _state is ServerState.Starting or ServerState.Running && _run?.ModCheck.Rejected == true; }
+    }
+
+    public string? RejectionReason
+    {
+        get { lock (_lock) return _state is ServerState.Starting or ServerState.Running ? _run?.ModCheck.Reason : null; }
     }
 
     public IReadOnlyList<string> Log => log.Lines;
@@ -174,7 +176,7 @@ public sealed class SptServerProcess(
         var output = ReadOutputAsync(run.Process, line =>
         {
             log.Add(line);
-            if (line.Contains(NoMods, StringComparison.Ordinal)) lock (_lock) run.ModsRejected = true;
+            lock (_lock) run.ModCheck.Read(line);
         });
         using var ended = new CancellationTokenSource();
         var polling = PollHealthAsync(run, ended.Token);
@@ -334,6 +336,6 @@ public sealed class SptServerProcess(
         /// <summary>Completes when the watcher is done with this run.</summary>
         public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool StopRequested { get; set; }
-        public bool ModsRejected { get; set; }
+        public ModCheckReader ModCheck { get; } = new();
     }
 }

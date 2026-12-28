@@ -100,6 +100,43 @@ public sealed class ServerTests : IDisposable
     }
 
     [Fact]
+    public async Task Keeps_what_SPT_says_about_refused_mods_after_the_log_has_moved_on()
+    {
+        var server = Server();
+        _health.Healthy = true;
+        await server.StartAsync(_ct);
+        _launcher.Spt.Emit("Started before the mods.");
+        _launcher.Spt.Emit("ModLoader: loading: 2 server mods...\r");
+        // SPT breaks its lines after 80 characters.
+        _launcher.Spt.Emit("\u001b[31mMod: MadManBeavis-CommandoGuard requires: \r");
+        _launcher.Spt.Emit("Fika to be installed.\u001b[0m\r");
+        Assert.Null(server.RejectionReason);
+        _launcher.Spt.Emit("Errors were found with mods, NO MODS WILL BE LOADED\r");
+        for (var i = 0; i < 300; i++) _launcher.Spt.Emit($"Later line {i}");
+
+        Assert.True(await Soon(server.WaitUntilHealthyAsync(Minute, _ct)));
+        Assert.Equal("Mod: MadManBeavis-CommandoGuard requires: Fika to be installed.", server.RejectionReason);
+
+        _launcher.Spt.Exit(0);
+        Assert.False(await Soon(server.WaitUntilHealthyAsync(Minute, _ct)));
+        Assert.Null(server.RejectionReason);
+    }
+
+    [Fact]
+    public async Task A_very_long_reason_is_cut()
+    {
+        var server = Server();
+        await server.StartAsync(_ct);
+        _launcher.Spt.Emit("ModLoader: loading: 90 server mods...");
+        for (var i = 0; i < 90; i++) _launcher.Spt.Emit($"Mod: Someone-Mod{i} requires: another.mod to be installed.");
+        _launcher.Spt.Emit("Errors were found with mods, NO MODS WILL BE LOADED");
+
+        Assert.StartsWith("Mod: Someone-Mod0 requires", server.RejectionReason);
+        Assert.InRange(server.RejectionReason!.Length, 900, 1001);
+        Assert.EndsWith("…", server.RejectionReason);
+    }
+
+    [Fact]
     public async Task Start_twice_starts_one_process()
     {
         var server = Server();

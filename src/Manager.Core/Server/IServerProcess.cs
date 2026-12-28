@@ -13,6 +13,9 @@ public interface IServerProcess
     /// </summary>
     bool ModsRejected { get; }
 
+    /// <summary>What SPT said about the mods it did not accept, or null. Kept apart from <see cref="Log"/>, which only has the last lines.</summary>
+    string? RejectionReason { get; }
+
     /// <summary>
     /// Starts SPT and returns without waiting for it to be healthy. Does nothing if SPT is already there.
     /// A failure is reported by <see cref="State"/> and <see cref="Log"/>, not thrown.
