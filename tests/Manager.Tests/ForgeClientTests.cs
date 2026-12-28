@@ -202,6 +202,15 @@ public sealed class ForgeClientTests : IDisposable
         Assert.Equal("https://sp-mod.com/api/v0/mod/164/versions/17794/file-tree", _forge.Requests[0].Url);
     }
 
+    [Theory]
+    [InlineData("""[{"version":"4.1.7","version_labels":""},{"version":"5.0.10","version_labels":"","link":"https://x.test/"},{"version":"5.0.9"},{"version":"5.1.0","version_labels":"rc1"}]""", "5.0.10")]
+    [InlineData("[]", null)]
+    public async Task The_newest_released_SPT_is_found(string data, string? expected)
+    {
+        _forge.Reply = _ => Json($$"""{"success":true,"data":{{data}}}""");
+        Assert.Equal(expected, (await Client().GetNewestSptAsync(_ct))?.Version);
+    }
+
     [Fact]
     public async Task Dependencies_and_updates_are_parsed()
     {

@@ -1,0 +1,65 @@
+name: New SPT or Fika
+
+# Looks every day for a new SPT or Fika. A small step, such as SPT 5.0.2, is tested and then published as a new version.
+# For a big one, such as SPT 5.1, an issue is opened.
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write # Pushes the new version.
+  actions: write # Starts release.yml, which a push from here does not do.
+  issues: write
+
+concurrency: versions
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Look for new versions
+        id: new
+        run: dotnet run --project tools/Versions -- take
+      - name: Open an issue for a big step
+        if: steps.new.outputs.big != ''
+        env:
+          BIG: ${{ steps.new.outputs.big }}
+        run: |
+          IFS='|' read -ra jumps <<<"$BIG"
+          for jump in "${jumps[@]}"; do
+            title="$jump is out"
+            known=$(gh issue list --state all --limit 1000 --json title --jq '.[].title')
+            grep -qxF "$title" <<<"$known" ||
+              gh issue create --title "$title" --body "This is a big step, so it is not published by itself. It needs a look and a test first."
+          done
+      - name: Test the code
+        if: steps.new.outputs.version != ''
+        run: dotnet test
+      - name: Test SPT and Fika together
+        if: steps.new.outputs.version != ''
+        run: |
+          docker compose -f compose.yaml -f compose.build.yaml build
+          node tests/container/smoke.mjs --only first-start
+          node tests/container/smoke.mjs --only new-spt
+      - name: Publish
+        if: steps.new.outputs.version != ''
+        env:
+          VERSION: ${{ steps.new.outputs.version }}
+          PAIR: ${{ steps.new.outputs.pair }}
+        run: |
+          git config user.name MadManBeavis
+          git config user.email 181622742+madmanbeavisx@users.noreply.github.com
+          git commit -am "Update to $PAIR ($VERSION)"
+          git tag "v$VERSION"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/v$VERSION"
+          gh workflow run release.yml --ref "v$VERSION"

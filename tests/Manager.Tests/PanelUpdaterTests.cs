@@ -164,6 +164,13 @@ public sealed class PanelUpdaterTests : IDisposable
         if (version is not null) Assert.EndsWith("/releases/tag/v1.10.2", release!.Url);
     }
 
+    [Fact]
+    public async Task A_release_names_its_pair()
+    {
+        using var http = new HttpClient(new Answering("""{"tag_name":"v1.10.2","spt":"5.0.7","sptImage":"sha256:x","fika":"3.1.0"}"""));
+        Assert.Equal(new TestedPair("5.0.7", "sha256:x", "3.1.0"), (await new GitHubReleases(http, "http://github.test/").NewestAsync(default))!.Pair);
+    }
+
     private sealed class Answering(string text) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>

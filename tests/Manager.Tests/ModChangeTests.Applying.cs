@@ -407,7 +407,7 @@ public sealed partial class ModChangeTests
         else _pack.Error = new IOException("no pack");
         var settings = new Manager.Web.ManagerSettings
         {
-            Password = "x", SptDir = _paths.SptDir, DataDir = _paths.DataDir, PristineConfigs = _temp, SptVersion = Spt, FikaVersion = "3.0.0",
+            Password = "x", SptDir = _paths.SptDir, DataDir = _paths.DataDir, PristineConfigs = _temp, SptVersion = Spt, TestedFika = "3.0.0",
         };
         var fika = new Manager.Web.FikaSetup(_store, _planner, _runner, _server, settings);
 

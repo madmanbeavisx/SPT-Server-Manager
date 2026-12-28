@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Manager.Core.Updates;
 
 namespace Manager.Web;
 
@@ -22,8 +23,14 @@ internal sealed class ManagerSettings
     public string? UpdaterDir { get; init; }
     public required string SptVersion { get; init; }
 
-    /// <summary>The Fika version of the first install.</summary>
-    public required string FikaVersion { get; init; }
+    /// <summary>The Fika that this SPT was tested with.</summary>
+    public required string TestedFika { get; init; }
+
+    /// <summary>The version the user holds Fika at, or null.</summary>
+    public string? FikaPin { get; init; }
+
+    /// <summary>What Fika is brought to at the start.</summary>
+    public string FikaVersion => FikaPin ?? TestedFika;
     public string? BackendIp { get; init; }
 
     public static ManagerSettings Read(IConfiguration values)
@@ -40,7 +47,8 @@ internal sealed class ManagerSettings
             DataDir = Or("DATA_DIR", "/data"),
             PristineConfigs = Or("PRISTINE_CONFIGS", "/opt/manager/pristine-configs"),
             SptVersion = values["SPT_VERSION"] is { Length: > 0 } version ? version : InstalledSptVersion(sptDir),
-            FikaVersion = Or("FIKA_VERSION", "3.0.0"),
+            TestedFika = Or("TESTED_FIKA", TestedPair.Current.Fika),
+            FikaPin = values["FIKA_VERSION"] is { Length: > 0 } pin ? pin.Trim() : null,
             BackendIp = values["SPT_BACKEND_IP"],
             UpdaterDir = values["UPDATER_DIR"] is { Length: > 0 } updater ? updater : null,
             ServedClientDir = values["SERVED_CLIENT_DIR"] is { Length: > 0 } served ? served : null,

@@ -1,12 +1,14 @@
 name: Release
 
-# Publishes the image when a version tag such as v1.1.0 is pushed.
+# Publishes the image and the release page when a version tag such as v1.1.0 is pushed. versions.yml starts it for a
+# tag as well.
 on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # For the release page.
   packages: write
 
 env:
@@ -21,7 +23,9 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Check that the tag is the version in the code
-        run: grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" src/Manager.Web/Manager.Web.csproj
+        run: |
+          test "$GITHUB_REF_TYPE" = tag
+          grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" src/Manager.Web/Manager.Web.csproj
       - run: dotnet test
       - run: docker compose -f compose.yaml -f compose.build.yaml build
       - name: Publish
@@ -34,3 +38,15 @@ jobs:
             docker tag spt-server-manager:local "$IMAGE:$tag"
             docker push "$IMAGE:$tag"
           done
+      # Last, because the panels offer the version from then on.
+      - name: Make the release page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          {
+            dotnet run --project tools/Versions -- notes "$version"
+            cat .github/release-notes.md
+          } >"$RUNNER_TEMP/notes.md"
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "SPT Server Manager $version" --notes-file "$RUNNER_TEMP/notes.md"

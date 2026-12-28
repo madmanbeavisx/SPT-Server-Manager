@@ -3,9 +3,10 @@ using Manager.Core.Mods;
 
 namespace Manager.Web;
 
+/// <param name="Untested">Whether the update is a Fika that this SPT was not tested with.</param>
 internal sealed record InstalledRow(
     IReadOnlyList<int> Ids, string Name, string Version, string? Url, bool Server, bool Client,
-    bool BuiltIn, string? Update, bool Unsupported, string? Note, bool Uploaded);
+    bool BuiltIn, string? Update, bool Unsupported, string? Note, bool Uploaded, bool Untested = false);
 
 internal sealed record InstalledMods(IReadOnlyList<InstalledRow> Mods, IReadOnlyList<string> ByHand, string? UpdatesError);
 
@@ -15,7 +16,7 @@ internal interface IInstalledList
 }
 
 /// <summary>The installed mods as the page shows them: Fika first and as one, then the others by name.</summary>
-internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChecker updates) : IInstalledList
+internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChecker updates, ManagerSettings settings) : IInstalledList
 {
     public async Task<InstalledMods> GetAsync()
     {
@@ -34,14 +35,18 @@ internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChe
     }
 
     // The two only change together, so an update needs one version for both.
-    private static InstalledRow FikaRow(IReadOnlyList<InstalledMod> parts, UpdateReport? report)
+    private InstalledRow FikaRow(IReadOnlyList<InstalledMod> parts, UpdateReport? report)
     {
         var updated = parts.Any(m => UpdateOf(m, report) is not null);
         var versions = parts.Select(m => UpdateOf(m, report) ?? m.Version).ToList();
         var same = versions.All(v => ModVersionOrder.Same(v, versions[0]));
-        return Row([FikaMods.Server, FikaMods.Client], "Fika", parts, report,
-            updated && same ? versions[0] : null,
-            updated && !same ? "An update has to wait until both parts of Fika have the same new version." : null);
+        var update = updated && same && settings.FikaPin is null ? versions[0] : null;
+        return Row([FikaMods.Server, FikaMods.Client], "Fika", parts, report, update,
+            updated && settings.FikaPin is { } pin ? $"There is a newer one, but FIKA_VERSION in compose.yaml holds Fika at {pin}."
+            : updated && !same ? "An update has to wait until both parts of Fika have the same new version." : null) with
+        {
+            Untested = update is not null && ModVersionOrder.Instance.Compare(update, settings.TestedFika) > 0,
+        };
     }
 
     private static InstalledRow Row(

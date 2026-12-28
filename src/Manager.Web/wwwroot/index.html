@@ -73,13 +73,22 @@
 
   <main>
     <div id="panel-server" role="tabpanel" aria-labelledby="tab-server" data-cards="server" hidden>
-      <div class="grid-stack-item" gs-id="log" gs-x="0" gs-y="0" gs-w="9" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <div class="grid-stack-item" gs-id="log" gs-x="0" gs-y="0" gs-w="9" gs-h="25" gs-min-w="3" gs-min-h="4">
       <section class="grid-stack-item-content">
         <h2>Log</h2>
         <pre id="log" tabindex="0" aria-label="SPT log, last 200 lines"></pre>
       </section>
       </div>
-      <div class="grid-stack-item" gs-id="pack" gs-x="9" gs-y="0" gs-w="3" gs-h="8" gs-min-w="3" gs-min-h="4">
+      <div class="grid-stack-item" gs-id="versions" gs-x="9" gs-y="0" gs-w="3" gs-h="8" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>Versions</h2>
+        <dl id="version-list" class="versions"></dl>
+        <div id="version-notes"></div>
+        <p id="version-players" class="muted"></p>
+        <p id="version-error" class="muted"></p>
+      </section>
+      </div>
+      <div class="grid-stack-item" gs-id="pack" gs-x="9" gs-y="8" gs-w="3" gs-h="8" gs-min-w="3" gs-min-h="4">
       <section class="grid-stack-item-content">
         <h2>For your friends</h2>
         <p class="muted">One zip with Fika and every client mod. They extract it into their SPT folder.</p>
@@ -91,7 +100,7 @@
         <p id="link" class="muted" hidden></p>
       </section>
       </div>
-      <div class="grid-stack-item" gs-id="panel" gs-x="9" gs-y="8" gs-w="3" gs-h="9" gs-min-w="3" gs-min-h="4">
+      <div class="grid-stack-item" gs-id="panel" gs-x="9" gs-y="16" gs-w="3" gs-h="9" gs-min-w="3" gs-min-h="4">
       <section class="grid-stack-item-content">
         <h2>SPT's own panel</h2>
         <p><a id="panel" target="_blank" rel="noopener noreferrer">Open the panel</a> to change game settings and profiles.

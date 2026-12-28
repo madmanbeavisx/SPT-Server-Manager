@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const image = 'spt-server-manager:local';
+const { spt: sptVersion, fika: fikaVersion } = JSON.parse(await readFile(join(import.meta.dirname, '../../versions.json'), 'utf8'));
 const prefix = `spt-manager-smoke-${randomBytes(4).toString('hex')}`;
 const password = randomBytes(18).toString('base64url');
 const seed = 'first-start'; // Its finished volumes are what the other scenarios start from.
@@ -313,8 +314,8 @@ const scenarios = {
     note(`SPT runs with Fika after ${((Date.now() - begin) / seconds).toFixed(1)} s`);
 
     const health = await askSpt(server.game, '/health');
-    check('/health gives version 5.0.0', JSON.parse(health.text).version === '5.0.0', health.text);
-    check('Fika 3.0.0 is installed', status.fikaVersion === '3.0.0' && status.lastError === null, JSON.stringify([status.fikaVersion, status.lastError]));
+    check(`/health gives version ${sptVersion}`, JSON.parse(health.text).version === sptVersion, health.text);
+    check(`Fika ${fikaVersion} is installed`, status.fikaVersion === fikaVersion && status.lastError === null, JSON.stringify([status.fikaVersion, status.lastError]));
     check('SPT loaded Fika', await server.logHas('(GUID: Fika |'));
     const pack = Buffer.from(await (await server.send('GET', `/pack/${status.packCode}`)).arrayBuffer());
     check('the pack holds BepInEx/plugins/Fika/Fika.Core.dll', pack.includes('BepInEx/plugins/Fika/Fika.Core.dll'));
@@ -442,6 +443,47 @@ const scenarios = {
     await server.startAgain();
     await server.waitUntil('running');
     check('the next start clears what the undo left', await server.read('ls /opt/spt/user | grep -c "^mods\\." || true') === '0');
+  },
+
+  async 'new-spt'({ check, note }) {
+    const server = new Server('new-spt');
+    await server.copySeed();
+    // As if the volumes came from an older version of the manager, with an older Fika.
+    const age = more => docker(['run', '--rm', '--name', `${server.name}-age`, '-v', `${server.volumes.data}:/data`,
+      '-v', `${server.volumes.spt}:/spt`, '--entrypoint', 'bash', image, '-c', `echo 4.9.9 >/data/last-spt.txt; ${more}`]);
+    await age(`sed -i 's/"${fikaVersion}"/"2.0.0"/g' /data/mods.json; rm /spt/mods/fika-server/*.dll`);
+    const begin = Date.now();
+    await server.create();
+    note(`the new SPT is accepted after ${((Date.now() - begin) / seconds).toFixed(1)} s`);
+    let status = await server.waitUntil('running', 300 * seconds);
+    check('Fika is updated before SPT starts', status.fikaVersion === fikaVersion && status.lastError === null, JSON.stringify(status));
+    check('SPT was started once', (await server.log()).split('[manager] Starting SPT.').length === 2);
+    check('and loaded the new Fika', !status.modsRejected && await server.logHas('(GUID: Fika |'));
+    check('there is a backup', await server.read('ls /data/backups/*/mods.json') !== '');
+    check('the version is written down', await server.read('cat /data/last-spt.txt') === sptVersion);
+
+    // With a mod for an older SPT, SPT loads none.
+    const { oldDll } = await buildBadMods();
+    await server.sh('mkdir /opt/spt/user/mods/smoke-old && cat >/opt/spt/user/mods/smoke-old/smoke-crash.dll', { input: oldDll });
+    await server.stop();
+    await age('true');
+    await docker(['start', server.name]);
+    server.cookie = undefined;
+    server.web = await server.port(8080);
+    const health = async () => (await fetch(`http://127.0.0.1:${server.web}/healthz`)).status;
+    await waitFor('The page answers', 60 * seconds, () => health().catch(() => 0));
+    const response = await server.send('POST', '/api/login', { password });
+    server.cookie = response.headers.get('set-cookie').split(';')[0];
+    status = await waitFor('The start is over', 240 * seconds, async () => {
+      const now = await server.status();
+      return !now.busy && now;
+    });
+    check('a new SPT that loads no mods is not healthy', await health() === 503 && status.modsRejected, `${await health()} ${JSON.stringify(status)}`);
+    check('the page says so', /does not run properly/.test(status.lastError), status.lastError);
+    await server.sh('rm -r /opt/spt/user/mods/smoke-old');
+    await server.api('POST', '/api/server/restart');
+    await server.waitUntil('running');
+    check('it is healthy once that is put right', await health() === 200);
   },
 
   async upload({ check }) {
@@ -609,10 +651,10 @@ async function seenAddress(server) {
   return [...new Set(addresses)].filter(a => a !== '127.0.0.1').join(', ') || 'unknown';
 }
 
-/** The number of the newest version for SPT 5.0.0, as the manager picks it. */
+/** The number of the newest version for this SPT, as the manager picks it. */
 async function newestVersion(id) {
   const response = await fetch(
-    `https://sp-mod.com/api/v0/mod/${id}/versions?filter[spt_version]=5.0.0&per_page=1&sort=-version`,
+    `https://sp-mod.com/api/v0/mod/${id}/versions?filter[spt_version]=${sptVersion}&per_page=1&sort=-version`,
     { headers: { 'User-Agent': 'spt-server-manager/1.0' } });
   return (await response.json()).data[0].id;
 }
@@ -625,6 +667,7 @@ async function buildBadMods() {
     return {
       crashMod: await readFile(join(folder, 'crash-mod.zip')),
       oldMod: await readFile(join(folder, 'old-mod.zip')),
+      oldDll: await readFile(join(folder, 'smoke-crash.dll')), // What is in old-mod.zip.
     };
   } finally {
     await rm(folder, { recursive: true, force: true });

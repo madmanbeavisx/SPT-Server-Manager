@@ -37,7 +37,9 @@ internal static class Endpoints
 
     public static void MapManager(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/healthz", () => "ok");
+        // The updater keeps a new version only if this is fine. See SptTrial.
+        app.MapGet("/healthz", (SptTrial trial) =>
+            trial.IsHealthy ? Results.Text("ok") : Results.Text("SPT does not run yet", statusCode: StatusCodes.Status503ServiceUnavailable));
         app.MapGet("/pack/{code}", SendPack);
 
         var api = app.MapGroup("/api");
@@ -50,6 +52,7 @@ internal static class Endpoints
         api.MapGet("/usage", (UsageReader usage) => usage.Read());
         api.MapGet("/players", async (IOnlinePlayers online, CancellationToken ct) => new { players = await online.ReadAsync(ct) });
         api.MapGet("/panel", (IPanelUpdates panel) => panel.GetAsync());
+        api.MapGet("/versions", (IVersionNews versions, CancellationToken ct) => versions.ReadAsync(ct));
         api.MapPost("/panel/update", (IPanelUpdates panel) => { panel.Begin(); return Begun(); });
 
         api.MapPost("/server/start", async (IServerControl server) => { await server.StartAsync(); return Done(); });

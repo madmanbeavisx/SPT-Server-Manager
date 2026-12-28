@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0
+
+- SPT 5.0.1 instead of 5.0.0. Players need it too. What changed: https://github.com/sp-tushonka/build/releases/tag/5.0.1
+- New: small updates of SPT and Fika now come as tested pairs. A daily job tests them together and publishes them as a new version of the manager.
+- New: a Versions card with SPT and Fika, what is newer, and which of your mods do not support the next SPT.
+- New: when the manager is updated, it brings Fika to the matching version before SPT starts. If SPT does not run with your mods, the **Update panel** button goes back to the previous version.
+- New: a backup of the profiles and mods before the first start of a new SPT.
+- Changed: **Update all** leaves out a Fika that is not tested with your SPT yet. Its own button still installs it.
+- Changed: `FIKA_VERSION` in `compose.yaml` now holds Fika at that version. Before, it was only for the first install. If you set it once and do not want that, remove it.
+
 ## 1.3.0
 
 - New: the page uses the whole window and has tabs: Server, Mods, Files, Stats, and NarcoNet if it is installed.

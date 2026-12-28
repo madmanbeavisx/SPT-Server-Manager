@@ -3,15 +3,16 @@ using Manager.Core.Server;
 namespace Manager.Core.Mods;
 
 /// <summary>SPT during one change: stopped for it, started again after it, and described for the user.</summary>
-internal sealed class ServerPause(IServerProcess server)
+/// <param name="start">Start SPT after the change although it does not run now.</param>
+internal sealed class ServerPause(IServerProcess server, bool start = false)
 {
     private static readonly TimeSpan HealthLimit = TimeSpan.FromMinutes(3);
 
-    private bool? _wasRunning;
+    private bool? _wasRunning = start ? true : null;
     private bool _stopFailed;
     private bool _rejectedBefore;
 
-    /// <summary>Whether SPT ran when it was first stopped here.</summary>
+    /// <summary>Whether SPT ran when it was first stopped here, or is to run after the change.</summary>
     public bool WasRunning => _wasRunning ?? false;
 
     /// <summary>What SPT is doing now, from its actual state.</summary>

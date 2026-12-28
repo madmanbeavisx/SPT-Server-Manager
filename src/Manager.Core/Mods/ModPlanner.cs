@@ -7,7 +7,8 @@ namespace Manager.Core.Mods;
 /// Works out what an install, update or removal involves, without changing anything. What cannot be done is
 /// refused with a <see cref="ModRefusedException"/>.
 /// </summary>
-public class ModPlanner(IForgeClient forge, IModStore store, string sptVersion)
+/// <param name="fikaPin">The version the user holds Fika at, or null.</param>
+public class ModPlanner(IForgeClient forge, IModStore store, string sptVersion, string? fikaPin = null)
 {
     public async Task<ChangePlan> InstallAsync(int modId, CancellationToken ct)
     {
@@ -27,13 +28,18 @@ public class ModPlanner(IForgeClient forge, IModStore store, string sptVersion)
     public async Task<ChangePlan> UpdateAsync(IReadOnlyList<int> modIds, CancellationToken ct)
     {
         var installed = store.Load();
+        var leftOut = new List<string>();
         var fika = modIds.Any(FikaMods.Contains);
+        if (fika && fikaPin is not null)
+        {
+            fika = false;
+            leftOut.Add($"Fika is held at {fikaPin} by FIKA_VERSION in compose.yaml.");
+        }
         var wanted = modIds.Where(id => !FikaMods.Contains(id)).Distinct().Select(id => Find(installed, id)).ToList();
         if (fika) wanted.InsertRange(0, FikaPair(installed));
-        if (wanted.Count == 0) throw new ModRefusedException("There is nothing to update.");
+        if (wanted.Count == 0) throw new ModRefusedException(leftOut.FirstOrDefault() ?? "There is nothing to update.");
 
         var report = await forge.GetUpdatesAsync(UploadedMods.ForgeVersions(installed), sptVersion, ct);
-        var leftOut = new List<string>();
         var targets = new List<PlanTarget>();
         foreach (var mod in wanted)
         {
@@ -70,7 +76,7 @@ public class ModPlanner(IForgeClient forge, IModStore store, string sptVersion)
     // Needs nothing from the Forge, but a refusal must still arrive through the task.
     public async Task<ChangePlan> RemoveAsync(int modId, CancellationToken ct) => await Task.FromResult(PlanRemoval(modId));
 
-    /// <summary>Puts both of Fika's mods at this version. Used for the first install.</summary>
+    /// <summary>Puts both of Fika's mods at this version. Used when the manager starts.</summary>
     public async Task<ChangePlan> FikaAsync(string version, CancellationToken ct)
     {
         var installed = store.Load();

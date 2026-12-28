@@ -86,6 +86,16 @@ public class ForgeClient : IForgeClient
             ct);
     }
 
+    public async Task<SptRelease?> GetNewestSptAsync(CancellationToken ct)
+    {
+        var releases = await ReadAsync<List<SptDto>, List<SptDto>>("/spt/versions?per_page=20&sort=-version", Short, NoGaps, ct);
+        return releases
+            .Where(r => string.IsNullOrEmpty(r.VersionLabels))
+            .OrderByDescending(r => r.Version, ModVersionOrder.Instance)
+            .Select(r => new SptRelease(r.Version, r.Link ?? ""))
+            .FirstOrDefault();
+    }
+
     public async Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct)
     {
         if (installed.Count == 0)
@@ -290,6 +300,7 @@ public class ForgeClient : IForgeClient
     private sealed record Envelope<T>(bool Success, T? Data = default);
     private sealed record ModDto(int Id, string Name, string? Guid = null, string? Teaser = null, string? DetailUrl = null, List<VersionDto>? Versions = null);
     private sealed record VersionDto(int Id, string Version, string Link, long? ContentLength = null, string? FikaCompatibility = null, string? SptVersionConstraint = null);
+    private sealed record SptDto(string Version, string? VersionLabels = null, string? Link = null);
     private sealed record FileTreeDto(List<string> Files);
     private sealed record DependencyDto(int Id, string Name, bool Conflict, List<DependencyDto> Dependencies, VersionDto? LatestCompatibleVersion = null);
     private sealed record UpdatesDto(List<UpdateDto> Updates, List<BlockedDto> BlockedUpdates, List<IncompatibleDto> IncompatibleWithSpt);

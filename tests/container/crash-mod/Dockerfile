@@ -14,4 +14,4 @@ RUN mkdir -p /zip-old/user/mods/smoke-old /zip/user/mods/smoke-crash \
     && dotnet msbuild /zip.proj -t:Zip
 
 FROM scratch
-COPY --from=build /crash-mod.zip /old-mod.zip /
+COPY --from=build /crash-mod.zip /old-mod.zip /old/smoke-crash.dll /

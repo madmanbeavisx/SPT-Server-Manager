@@ -18,5 +18,8 @@ public record UpdateReport(
     IReadOnlyDictionary<int, string> Blocked,
     IReadOnlySet<int> Incompatible);
 
+/// <summary>A released version of SPT, with the page that says what is new.</summary>
+public record SptRelease(string Version, string Url);
+
 /// <summary>The Forge gave no usable answer. The message is shown to the user.</summary>
 public class ForgeUnavailableException(string message) : Exception(message);

@@ -24,6 +24,9 @@ public record ManagerPaths(string SptDir, string DataDir)
     public string ChangeJson => Path.Combine(DataDir, "change.json");
     public string Client => Path.Combine(DataDir, "client");
 
+    /// <summary>The SPT version that last ran with these mods.</summary>
+    public string LastSpt => Path.Combine(DataDir, "last-spt.txt");
+
     /// <summary>The copy that a change of client files only is undone from.</summary>
     public string ClientUndo => Path.Combine(DataDir, "client-undo");
 

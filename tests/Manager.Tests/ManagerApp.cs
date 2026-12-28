@@ -37,6 +37,8 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
     public ISvmEnglish English { get; init; } = new FakeEnglish(null);
     public string? UpdaterDir { get; init; }
 
+    public string? FikaPin { get; init; }
+
     /// <summary>Null to have it read from SPT's files.</summary>
     public string? SptVersion { get; init; } = "5.0.0";
 
@@ -54,6 +56,8 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
         builder.UseSetting("PRISTINE_CONFIGS", originals);
         builder.UseSetting("SPT_VERSION", SptVersion);
         builder.UseSetting("UPDATER_DIR", UpdaterDir);
+        builder.UseSetting("TESTED_FIKA", "3.0.0"); // The real one changes by itself.
+        builder.UseSetting("FIKA_VERSION", FikaPin);
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IForgeClient>(Forge);
@@ -198,6 +202,7 @@ internal sealed class FakeSpt : IServerProcess
     public ServerState State { get => (ServerState)_state; set => _state = (int)value; }
     public DateTimeOffset? RunningSince => State == ServerState.Running ? new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) : null;
     public bool ModsRejected { get; set; }
+    public Action<FakeSpt>? OnStart { get; set; }
     public IReadOnlyList<string> Log { get; set; } = [];
 
     /// <summary>Makes the next stops wait until the result is completed.</summary>
@@ -207,6 +212,7 @@ internal sealed class FakeSpt : IServerProcess
     {
         ct.ThrowIfCancellationRequested();
         _calls.Enqueue("start");
+        OnStart?.Invoke(this);
         State = ServerState.Running;
         return Task.CompletedTask;
     }
@@ -293,6 +299,14 @@ internal sealed class ApiForge(string downloads) : IForgeClient
     {
         await CallAsync(OnDependencies, ct);
         return [];
+    }
+
+    public SptRelease? NewestSpt { get; set; }
+
+    public async Task<SptRelease?> GetNewestSptAsync(CancellationToken ct)
+    {
+        await CallAsync(null, ct);
+        return NewestSpt;
     }
 
     public async Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct)

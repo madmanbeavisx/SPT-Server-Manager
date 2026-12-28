@@ -10,6 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Manager.Core\Manager.Core.csproj" />
     <ProjectReference Include="..\..\src\Manager.Web\Manager.Web.csproj" />
+    <ProjectReference Include="..\..\tools\Versions\Versions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

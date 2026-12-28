@@ -616,7 +616,7 @@ public sealed partial class ApiTests
         Assert.Equal(["mods", "byHand", "updatesError"], Names(answer));
         var mods = Items(answer, "mods");
         Assert.All(mods, m => Assert.Equal(
-            ["ids", "name", "version", "url", "server", "client", "builtIn", "update", "unsupported", "note", "uploaded"], Names(m)));
+            ["ids", "name", "version", "url", "server", "client", "builtIn", "update", "unsupported", "note", "uploaded", "untested"], Names(m)));
         Assert.Equal(["Fika", "Good", "Held", "Old"], mods.Select(m => Text(m, "name")));
         Assert.Equal([FikaServer, FikaClient], Items(mods[0], "ids").Select(i => i.GetInt32()));
         Assert.Equal([true, false, false, false], mods.Select(m => m.GetProperty("builtIn").GetBoolean()));

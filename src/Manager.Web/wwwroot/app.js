@@ -17,6 +17,8 @@ let timer = 0;
 // Only the newest answer of each kind counts.
 let refreshNumber = 0;
 let modsNumber = 0;
+let versionsNumber = 0;
+let nextWarnings = []; // About updating the panel.
 let searchNumber = 0;
 let planNumber = 0;
 let fileNumber = 0;
@@ -168,6 +170,9 @@ function row(mod, details, warning, buttons) {
   return item;
 }
 
+// An untested Fika is only installed by its own button.
+const forAll = mod => mod.update && !mod.untested;
+
 async function loadMods() {
   const number = ++modsNumber;
   const data = await api('mods');
@@ -176,17 +181,63 @@ async function loadMods() {
   $('mods').replaceChildren(
     ...mods.map(mod => row(
       mod,
-      [mod.uploaded ? `uploaded ${mod.version}` : mod.version, parts(mod), mod.builtIn && 'built in', mod.update && `${mod.update} is available`],
+      [mod.uploaded ? `uploaded ${mod.version}` : mod.version, parts(mod), mod.builtIn && 'built in', mod.update && `${mod.update} is available${mod.untested ? ', but not tested with this SPT yet' : ''}`],
       mod.unsupported ? 'Not for this SPT version' : mod.note,
       [
         mod.update && button('Update', `Update ${mod.name}`, () => plan('update', mod.ids)),
         !mod.builtIn && button('Remove', `Remove ${mod.name}`, () => plan('remove', mod.ids)),
       ].filter(Boolean))),
     ...data.byHand.map(name => row({ name }, ['added by hand'], '', [])));
-  $('update-all').hidden = mods.filter(mod => mod.update).length < 2;
+  $('update-all').hidden = mods.filter(forAll).length < 2;
   $('mods-note').textContent = data.updatesError ?? '';
   $('mods-note').hidden = !data.updatesError;
+  loadVersions().catch(() => {}); // The hourly check tries again.
   if (status) showStatus();
+}
+
+const listOf = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+
+// What an update to the next version of the panel means for SPT, Fika and the mods, as [text, is a warning].
+function nextNotes({ next, spt, fikaPin }) {
+  const brings = [next.spt !== spt && `SPT ${next.spt}`, !fikaPin && `Fika ${next.fika}`].filter(Boolean);
+  const notes = [];
+  if (brings.length) notes.push([`Panel ${next.panel} brings ${listOf(brings)}, tested together.`]);
+  if (next.spt === spt) return notes;
+  if (!next.pinFits) notes.push([`FIKA_VERSION in compose.yaml holds Fika at ${fikaPin}, which does not support SPT ${next.spt}. Change or remove it first.`, true]);
+  if (next.unsupported.length) notes.push([`No version for SPT ${next.spt} yet: ${listOf(next.unsupported)}. SPT may then load no mods at all, so remove them first or wait.`, true]);
+  if (next.needUpdate.length) notes.push([`Needs its own update for SPT ${next.spt}: ${listOf(next.needUpdate)}.`, true]);
+  if (next.unknown.length) notes.push([`Not on the Forge, so check yourself: ${listOf(next.unknown)}.`]);
+  notes.push([`Players need SPT ${next.spt} too.`]);
+  return notes;
+}
+
+async function loadVersions() {
+  const number = ++versionsNumber;
+  const versions = await api('versions');
+  if (number !== versionsNumber) return;
+  const { spt, newest, url, fika, testedFika, fikaPin, next } = versions;
+  const fikaRow = mods.find(mod => mod.builtIn);
+  const entry = (name, version, more) => {
+    const about = el('dd', version ?? 'not installed');
+    if (more) about.append(' ', more);
+    return [el('dt', name), about];
+  };
+  let news = '';
+  if (newest) {
+    news = el('a', `${newest} is out`);
+    if (url?.startsWith('https://')) Object.assign(news, { href: url, target: '_blank', rel: 'noopener noreferrer' });
+  }
+  const fikaNews = fikaPin ? 'held by FIKA_VERSION' : fikaRow?.update ? `${fikaRow.update} is out${fikaRow.untested ? ', not tested yet' : ''}` : '';
+  $('version-list').replaceChildren(
+    ...entry('SPT', spt, news),
+    ...entry('Fika', fika, fikaNews && el('span', fikaNews, 'muted')),
+    ...entry('Tested', `SPT ${spt} with Fika ${testedFika}`));
+  const notes = next ? nextNotes(versions) : [];
+  if (newest && next?.spt !== newest) notes.push([`SPT ${newest} comes with a later version of this panel, once it is tested with Fika.`]);
+  nextWarnings = notes.filter(([, warning]) => warning).map(([text]) => text);
+  $('version-notes').replaceChildren(...notes.map(([text, warning]) => el('p', text, warning ? 'warn' : '')));
+  setText('version-players', `Players need SPT ${spt}. Fika is in the player pack.`);
+  setText('version-error', versions.error ?? '');
 }
 
 async function loadFiles() {
@@ -371,7 +422,7 @@ async function loadNews() {
 
 async function updatePanel() {
   if (!mayDiscard()) return;
-  if (!confirm('Update the panel now? SPT restarts, which ends any raid that is running. This page reloads when it is done.')) return;
+  if (!confirm(['Update the panel now? SPT restarts, which ends any raid that is running. This page reloads when it is done.', ...nextWarnings].join('\n\n'))) return;
   setText('news-error', '');
   await begin('panel/update', {});
 }
@@ -744,11 +795,15 @@ for (const action of ['start', 'stop', 'restart']) {
 
 $('news-update').addEventListener('click', () => run(updatePanel));
 $('news-copy').addEventListener('click', copyCommands);
-setInterval(() => { if (!$('app').hidden) loadNews().catch(() => {}); }, 3600_000);
+setInterval(() => {
+  if ($('app').hidden) return;
+  loadNews().catch(() => {});
+  loadVersions().catch(() => {});
+}, 3600_000);
 
 $('signout').addEventListener('click', () => run(async () => { await api('logout', {}); showSignIn(); }));
 $('fika-retry').addEventListener('click', () => run(() => begin('fika/retry', {})));
-$('update-all').addEventListener('click', () => plan('update', mods.filter(mod => mod.update).flatMap(mod => mod.ids)));
+$('update-all').addEventListener('click', () => plan('update', mods.filter(forAll).flatMap(mod => mod.ids)));
 $('search-form').addEventListener('submit', search);
 $('upload').addEventListener('click', () => {
   if (upload) upload.abort();

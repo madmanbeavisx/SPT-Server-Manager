@@ -14,6 +14,15 @@ internal interface IFikaSetup
     /// pack, does not keep SPT stopped, but is still thrown.
     /// </summary>
     Task InstallAndStartAsync(CancellationToken ct);
+
+    /// <summary>Whether Fika is complete, but older than the version it should have.</summary>
+    bool IsBehind { get; }
+
+    /// <summary>
+    /// Updates Fika and starts SPT with it. If that does not work, SPT is started with the previous Fika, and what went
+    /// wrong is thrown.
+    /// </summary>
+    Task MatchAndStartAsync(CancellationToken ct);
 }
 
 internal sealed class FikaSetup(
@@ -38,5 +47,22 @@ internal sealed class FikaSetup(
             throw new ChangeFailedException($"{e.Message} Fika itself is installed, so SPT is started anyway.", e);
         }
         await server.StartAsync(ct);
+    }
+
+    // Never down: the user may have taken a newer one, and an older one may not read what that wrote.
+    public bool IsBehind => InstalledVersion() is { } version && ModVersionOrder.Instance.Compare(version, settings.FikaVersion) < 0;
+
+    public async Task MatchAndStartAsync(CancellationToken ct)
+    {
+        try
+        {
+            await runner.ApplyAsync(await planner.FikaAsync(settings.FikaVersion, ct), ct, start: true);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && !runner.UndoUnfinished && server.State == ServerState.Stopped)
+        {
+            await server.StartAsync(ct);
+            throw new ChangeFailedException(
+                $"Fika could not be updated to {settings.FikaVersion}, so SPT is started with Fika {InstalledVersion()}. {e.Message}", e);
+        }
     }
 }

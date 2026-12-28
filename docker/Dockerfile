@@ -4,10 +4,13 @@ COPY src/Manager.Core/Manager.Core.csproj Manager.Core/
 COPY src/Manager.Web/Manager.Web.csproj Manager.Web/
 RUN dotnet restore Manager.Web
 COPY src/ ./
+# Two folders above the project, as in the repository.
+COPY versions.json /
 RUN dotnet publish Manager.Web --no-restore -c Release -o /app -p:UseAppHost=false
 
-# The number after @ is this exact image, so that a changed 5.0.0 cannot slip in. Change both together.
-FROM ghcr.io/sp-tushonka/server-csharp:5.0.0@sha256:2050ecbdce9f5e8ff40fa7148adc822f3e94a62ca497f554cac53347ca8204d7
+# The number after @ is this exact image, so that a changed one cannot slip in. versions.json has the same, and
+# tools/Versions changes both.
+FROM ghcr.io/sp-tushonka/server-csharp:5.0.1@sha256:9edec63d11e32f6ccdc594f752294858421601b81636d87c3c54f349f6b17d4a
 
 # tini is the container's first process. It clears away what ended programs leave behind, and passes on Docker's
 # request to stop.
@@ -46,7 +49,8 @@ LABEL org.opencontainers.image.title="SPT Server Manager" \
       org.opencontainers.image.licenses="MIT AND CC-BY-NC-SA-4.0"
 
 EXPOSE 6969 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
+# The first start with a new SPT is only healthy when SPT runs, which can take minutes. The updater waits five.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --start-interval=2s --retries=3 \
     CMD ["curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/healthz"]
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

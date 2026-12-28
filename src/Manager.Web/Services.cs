@@ -41,6 +41,8 @@ internal static class Services
         services.AddSingleton<ChangeReport>();
         services.AddSingleton<FileSides>();
         services.AddSingleton<IFikaSetup, FikaSetup>();
+        services.AddSingleton<SptTrial>();
+        services.AddSingleton<IVersionNews, VersionNews>();
         services.AddSingleton<IServerControl, ServerControl>();
         services.AddSingleton<IModChanges, ModChanges>();
         services.AddSingleton<FileWrites>();
@@ -94,7 +96,7 @@ internal static class Services
             new SptSettingsArea(Configs(s), s.GetRequiredService<ConfigOverlay>()),
         ]));
         services.AddSingleton(s => new ModPlanner(
-            s.GetRequiredService<IForgeClient>(), s.GetRequiredService<IModStore>(), Settings(s).SptVersion));
+            s.GetRequiredService<IForgeClient>(), s.GetRequiredService<IModStore>(), Settings(s).SptVersion, Settings(s).FikaPin));
     }
 
     private static void AddSpt(IServiceCollection services)

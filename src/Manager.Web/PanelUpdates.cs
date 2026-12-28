@@ -5,8 +5,9 @@ namespace Manager.Web;
 
 /// <param name="Newest">A newer version than this one, or null.</param>
 /// <param name="CanUpdate">Whether the updater runs, so that the page can offer its button.</param>
+/// <param name="Pair">The SPT and Fika of the newer version, if known.</param>
 /// <param name="Error">What went wrong with the last update, while there is still something to update to.</param>
-internal sealed record PanelNews(string Version, string? Newest, string? Url, bool CanUpdate, string? Error);
+internal sealed record PanelNews(string Version, string? Newest, string? Url, bool CanUpdate, string? Error, TestedPair? Pair = null);
 
 internal interface IPanelUpdates
 {
@@ -51,7 +52,7 @@ internal sealed class PanelUpdates(
         lock (_lock) newest = _newest is { } found && found.Version > Own ? found : null;
         var state = updater.Read();
         return new PanelNews(Own.ToString(), newest?.Version.ToString(), newest?.Url, state is not null,
-            newest is null || state is not { Working: false, Error: { } error } ? null : text.Clean(error));
+            newest is null || state is not { Working: false, Error: { } error } ? null : text.Clean(error), newest?.Pair);
     }
 
     private async Task CheckAsync()

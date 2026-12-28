@@ -45,10 +45,11 @@ public class ChangeRunner(
     /// <see cref="LastError"/>; an <see cref="InvalidOperationException"/> means another change is running.
     /// Cancel only when the manager closes: a change that has begun is then undone at the next start.
     /// </summary>
-    public async Task ApplyAsync(ChangePlan plan, CancellationToken ct)
+    /// <param name="start">Start SPT with the change although it is stopped. Trouble then undoes the change too.</param>
+    public async Task ApplyAsync(ChangePlan plan, CancellationToken ct, bool start = false)
     {
         Enter();
-        var spt = new ServerPause(server);
+        var spt = new ServerPause(server, start);
         var mods = new Outcome { Text = Unchanged };
         try
         {

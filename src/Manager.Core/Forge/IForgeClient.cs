@@ -12,6 +12,9 @@ public interface IForgeClient
 
     Task<IReadOnlyList<ForgeDependency>> GetDependenciesAsync(int modId, string version, string sptVersion, CancellationToken ct);
 
+    /// <summary>The newest released SPT that the Forge knows, or null.</summary>
+    Task<SptRelease?> GetNewestSptAsync(CancellationToken ct);
+
     Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct);
 
     /// <summary>Downloads a release, or reuses a finished download, and returns the file's path.</summary>

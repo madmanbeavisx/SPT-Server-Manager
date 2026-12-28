@@ -184,10 +184,21 @@ Players then need the new address in their launcher. Leave the old server stoppe
 
 ## Update
 
-- **Mods and Fika:** with the buttons on the page. Send players the new pack afterwards.
+- **Mods:** with the buttons on the page. Send players the new pack afterwards.
 - **The manager:** the page says when there is a new version. Run `docker compose pull`, then `docker compose up -d`, or use [the button](#the-update-panel-button). This restarts SPT. Everything in `data` stays. Do it in the folder you already have: in a new folder, Docker starts a second, empty server.
   - **From 1.0**, once: in `compose.yaml`, replace the four lines from `build:` to `image: spt-server-manager:local` with `image: ghcr.io/madmanbeavisx/spt-server-manager:1`. Keep everything else, then do the same as above.
-- **SPT:** a new version comes with a new version of the manager. Copy `data` first. Mods for the old version may not work with the new one, and the page marks them. If Fika is not installed yet, the first start gets Fika 3.0.0. For another version, add `FIKA_VERSION: "3.1.0"` under `environment` in `compose.yaml`. Later updates of Fika are made on the page.
+- **SPT and Fika:** they come with a new version of the manager, as a pair that was tested together.
+
+### New versions of SPT and Fika
+
+The **Versions** card shows what you have, what is newer, and which of your mods do not support the next SPT. Look at it before you update: with one mod that does not fit, SPT loads no mods at all.
+
+The first start after an update makes a backup of the profiles and mods in `data/manager/backups`, brings Fika to the matching version, and then starts SPT. Players need the same SPT, and the new pack if Fika changed.
+
+If SPT does not run with your mods then, the Update panel button brings the previous version back by itself. That takes up to five minutes. If you updated with the two commands, the page says what is wrong. To go back by hand, put the previous version in both `image:` lines of `compose.yaml`, for example `:1.3.0` instead of `:1`, and run `docker compose up -d`. The profiles are not put back by themselves. If you need the old ones, they are in the backup.
+
+- A newer Fika that is not tested with your SPT yet is not part of **Update all**. You can still install it with its own button.
+- To hold Fika at a version yourself, add `FIKA_VERSION: "3.0.0"` under `environment` in `compose.yaml`. An older Fika is brought up to it, but a newer one is never taken down.
 
 ### The Update panel button
 
@@ -231,6 +242,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 - `src/Manager.Core`: Forge client, archives, mod changes and undo, editing files, running SPT. `src/Manager.Web`: API and page. `docker/`: image and scripts.
 - Unit tests: `dotnet test` (.NET 10). Some only run on Linux.
+- `versions.json` names the tested pair. A job on GitHub (`.github/workflows/versions.yml`) looks every day for a new SPT or Fika, tests small steps such as SPT 5.0.2 with the container tests, and publishes them as a new version. For big ones, such as SPT 5.1, it opens an issue. `dotnet run --project tools/Versions -- find` shows what it would do.
 - Container tests with the real SPT, Fika and Forge, in containers of their own: `docker compose -f compose.yaml -f compose.build.yaml build`, then `node tests/container/smoke.mjs`.
 - To run your own build, use the same two files with `up -d --build`. The version of SPT is set in `docker/Dockerfile`.
 - Pushing a tag such as `v1.1.0` publishes the image.

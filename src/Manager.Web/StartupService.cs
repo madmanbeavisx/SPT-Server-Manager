@@ -9,7 +9,7 @@ namespace Manager.Web;
 /// </summary>
 internal sealed class StartupService(
     OperationGate gate, ChangeRunner runner, StartGuard guard, ChangeReport report, IModStore store, IModsChanged changed,
-    IFikaSetup fika, IServerProcess server, DownloadFolder downloads, UploadFolder uploads) : IHostedLifecycleService
+    IFikaSetup fika, IServerProcess server, DownloadFolder downloads, UploadFolder uploads, SptTrial trial) : IHostedLifecycleService
 {
     private readonly Lock _lock = new();
     private Task? _closing;
@@ -18,6 +18,7 @@ internal sealed class StartupService(
     public Task StartingAsync(CancellationToken ct)
     {
         uploads.Clear();
+        trial.Begin();
         var operation = Operation.Startup();
         operation.Step = "Checking the mods";
         _ = gate.Begin(operation, () => { }, closing => RunAsync(operation, closing));
@@ -67,10 +68,25 @@ internal sealed class StartupService(
                 gate.LastError = recovery; // Installing made them again.
                 return;
             }
+            if (trial.IsOpen)
+            {
+                operation.Step = "Backing up before the first start of the new SPT";
+                await Task.Run(() => trial.BackUp(ct), ct);
+            }
             ct.ThrowIfCancellationRequested();
+            if (fika.IsBehind)
+            {
+                operation.Step = "Getting ready to update Fika";
+                await fika.MatchAndStartAsync(ct);
+                gate.LastError = recovery;
+                return;
+            }
             operation.Step = "Starting SPT";
             await server.StartAsync(ct);
         });
+
+        if (trial.IsOpen) operation.Step = "Checking that the new SPT runs";
+        if (await trial.EndAsync(ct) is { } trouble) gate.LastError = gate.LastError is { } known ? $"{trouble} {known}" : trouble;
     }
 
     public Task StartAsync(CancellationToken ct) => Task.CompletedTask;
