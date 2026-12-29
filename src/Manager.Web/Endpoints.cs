@@ -60,6 +60,7 @@ internal static class Endpoints
         api.MapPost("/server/restart", async (IServerControl server) => { await server.RestartAsync(); return Done(); });
 
         api.MapGet("/mods", (IInstalledList list) => list.GetAsync());
+        api.MapPost("/updates/check", (IUpdateChecker updates) => { updates.Refresh(); return Done(); });
         api.MapGet("/search", SearchAsync);
         api.MapPost("/plan", PlanAsync);
         api.MapPost("/upload", async (string? name, HttpRequest request, IModChanges changes, CancellationToken ct) =>

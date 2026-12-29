@@ -17,6 +17,9 @@ public interface IForgeClient
 
     Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct);
 
+    /// <summary>Has answers older than five minutes asked for again. For a user who does not want to wait.</summary>
+    void Refresh();
+
     /// <summary>Downloads a release, or reuses a finished download, and returns the file's path.</summary>
     Task<string> DownloadAsync(int modId, ForgeVersion version, CancellationToken ct);
 }

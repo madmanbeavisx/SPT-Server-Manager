@@ -74,6 +74,7 @@ To use another port for the page, change the **left** number in `compose.yaml`, 
 - A **client mod** only changes the player pack. SPT keeps running.
 - Server mods are programs. They can read and change everything SPT can, including profiles. **Only install mods you trust.**
 - Removing a mod also deletes its settings.
+- The folder `spt-server-manager` in `data/spt/mods` belongs to the manager. Its small mod saves all profiles when SPT closes, because SPT itself only does that about once a minute. The manager puts it back before every start.
 - **Mods that are not on the Forge:** click **Upload a mod** and choose a zip or 7z of up to 1 GB. Inside, it must have `user/mods/…`, `SPT_Runtime/user/mods/…` or `BepInEx/…`, because that is how the manager knows where the files go. Loose DLLs are refused.
   - The upload gets the same backup, undo and place in the player pack as a mod from the Forge.
   - For a new version, upload it again. If it has a folder in common with a mod you uploaded before, it updates that one and keeps the settings you changed in its server files.
@@ -240,7 +241,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 ## For developers
 
-- `src/Manager.Core`: Forge client, archives, mod changes and undo, editing files, running SPT. `src/Manager.Web`: API and page. `docker/`: image and scripts.
+- `src/Manager.Core`: Forge client, archives, mod changes and undo, editing files, running SPT. `src/Manager.Web`: API and page. `docker/`: image and scripts. `src/SaveOnClose`: the server mod that saves profiles when SPT closes. It needs SPT's files, so only the image build builds it.
 - Unit tests: `dotnet test` (.NET 10). Some only run on Linux.
 - `versions.json` names the tested pair. A job on GitHub (`.github/workflows/versions.yml`) looks every day for a new SPT or Fika, tests small steps such as SPT 5.0.2 with the container tests, and publishes them as a new version. For big ones, such as SPT 5.1, it opens an issue. `dotnet run --project tools/Versions -- find` shows what it would do.
 - Container tests with the real SPT, Fika and Forge, in containers of their own: `docker compose -f compose.yaml -f compose.build.yaml build`, then `node tests/container/smoke.mjs`.

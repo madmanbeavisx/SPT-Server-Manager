@@ -684,7 +684,7 @@ public sealed partial class ApiTests
         Assert.Equal((null, "1.1.0"), await LookAsync());
         Assert.Equal(2, app.Forge.UpdateChecks);
 
-        app.Time.Advance(TimeSpan.FromMinutes(14));
+        app.Time.Advance(TimeSpan.FromMinutes(119));
         await LookAsync();
         Assert.Equal(2, app.Forge.UpdateChecks);
         app.Time.Advance(TimeSpan.FromMinutes(1));
@@ -699,6 +699,20 @@ public sealed partial class ApiTests
         await app.IdleAsync();
         await LookAsync();
         Assert.Equal(4, app.Forge.UpdateChecks);
+    }
+
+    [Fact]
+    public async Task Updates_can_be_checked_at_once()
+    {
+        var app = await App().WithFika(Installed(1, "One")).SignedInAsync();
+        await app.GetAsync("mods");
+        app.Forge.Updates[1] = ApiForge.Version(1, "1.1.0");
+
+        Assert.Equal(HttpStatusCode.OK, (await app.PostAsync("updates/check")).Code);
+
+        var mods = Items((await app.GetAsync("mods")).Json, "mods");
+        Assert.Contains(mods, m => Text(m, "update") == "1.1.0");
+        Assert.Equal((2, 1), (app.Forge.UpdateChecks, app.Forge.Refreshes));
     }
 
     [Fact]
@@ -722,6 +736,16 @@ public sealed partial class ApiTests
         var late = (await app.GetAsync("mods")).Json;
         Assert.Contains("too long", Text(late, "updatesError"));
         Assert.Equal(1, app.Forge.UpdateChecks);
+    }
+
+    [Fact]
+    public async Task The_managers_own_mod_is_not_listed_as_added_by_hand()
+    {
+        var app = App().WithFika();
+        foreach (var folder in new[] { "hand", "spt-server-manager" }) Directory.CreateDirectory(Path.Combine(app.Paths.UserMods, folder));
+        await app.SignedInAsync();
+
+        Assert.Equal("hand", Assert.Single(Items((await app.GetAsync("mods")).Json, "byHand")).GetString());
     }
 
     [Fact]
@@ -768,7 +792,7 @@ public sealed partial class ApiTests
     }
 
     [Fact]
-    public async Task File_lists_are_read_four_at_a_time_and_kept_for_an_hour()
+    public async Task File_lists_are_read_four_at_a_time_and_kept_for_a_week()
     {
         var app = App().WithFika();
         for (var id = 1; id <= 12; id++) app.Forge.Mod(id, "Mod " + id, "1.0.0", "compatible", "BepInEx/plugins/m.dll");
@@ -780,7 +804,7 @@ public sealed partial class ApiTests
         Assert.InRange(app.Forge.MostFileReadsAtOnce, 1, 4);
         await app.GetAsync("search?q=y");
         Assert.Equal(12, app.Forge.FileReads);
-        app.Time.Advance(TimeSpan.FromHours(1));
+        app.Time.Advance(TimeSpan.FromDays(7));
         await app.GetAsync("search?q=x");
         Assert.Equal(24, app.Forge.FileReads);
     }

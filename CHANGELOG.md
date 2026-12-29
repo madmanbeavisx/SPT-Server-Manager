@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.2
+
+- Fixed: SPT only saves profiles about once a minute and not when it closes, so a stop or restart could lose the last minute of progress. The manager now adds a small server mod of its own, "Save on close", that saves all profiles when SPT closes. It is in `user/mods/spt-server-manager`. Players do not need it. After a crash or a forced end, the last minute can still be lost.
+- Fixed: a few quick searches could use up what the Forge allows in a minute, which blocks your address for an hour. The manager now stays below the limit. If a search needs more, some results do not say whether the mod is for the server or the players.
+- Fixed: the manager kept asking while the Forge blocked it. Now it waits until the block is over and says how long that takes.
+- Changed: answers from the Forge are kept for 2 hours, as the Forge asks. New mods and updates can take up to about 4 hours to show up, because the Forge keeps them for up to 2 hours too.
+- New: a **Check for updates** button.
+
 ## 1.4.1
 
 - Fixed: when SPT does not accept a mod, the page now shows the reason SPT gave. Before, it pointed to the log, where the restart with the previous mods had already pushed the reason out.

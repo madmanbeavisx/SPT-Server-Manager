@@ -551,6 +551,33 @@ const scenarios = {
       changedLines(files, now));
   },
 
+  async 'late-change'({ check }) {
+    const server = new Server('late-change');
+    const [{ lateDll }] = await Promise.all([buildBadMods(), server.copySeed()]);
+    await server.create();
+    await server.waitUntil('running');
+    await server.makeProfile();
+    const folder = '/opt/spt/user/mods/smoke-late';
+    await server.sh(`mkdir ${folder} && cat >${folder}/late.dll`, { input: lateDll });
+    const saved = () => server.read("cat /opt/spt/user/profiles/*.json | grep -c 'changed late' || true");
+    for (const [how, stop] of [
+      ['Stop', () => server.api('POST', '/api/server/stop')],
+      ['docker stop', async () => { await server.stop(); await server.startAgain(); }],
+    ]) {
+      await server.sh(`rm -f ${folder}/now; sed -i 's/changed late/Standard/' /opt/spt/user/profiles/*.json`);
+      await server.api('POST', '/api/server/restart');
+      await server.waitUntil('running');
+      check(`before ${how} the change is not on disk`, await saved() === '0');
+      const before = (await server.log()).split('changed the profiles').length;
+      await server.sh(`touch ${folder}/now`);
+      await waitFor('The profiles are changed', 10 * seconds, async () => (await server.log()).split('changed the profiles').length > before);
+      await stop();
+      check(`a change just before ${how} is saved`, await saved() !== '0');
+    }
+    const { byHand } = await server.api('GET', '/api/mods');
+    check("the manager's own mod is not listed", !byHand.includes('spt-server-manager'), JSON.stringify(byHand));
+  },
+
   async stop({ check, note }) {
     const server = new Server('stop');
     await server.copySeed();
@@ -669,6 +696,7 @@ async function buildBadMods() {
       crashMod: await readFile(join(folder, 'crash-mod.zip')),
       oldMod: await readFile(join(folder, 'old-mod.zip')),
       oldDll: await readFile(join(folder, 'smoke-crash.dll')), // What is in old-mod.zip.
+      lateDll: await readFile(join(folder, 'late.dll')),
     };
   } finally {
     await rm(folder, { recursive: true, force: true });

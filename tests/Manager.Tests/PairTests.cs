@@ -53,7 +53,7 @@ public sealed class PairTests : IDisposable
     public void All_files_name_the_same_pair_and_version()
     {
         var pair = TestedPair.Current;
-        Assert.Contains($"FROM ghcr.io/sp-tushonka/server-csharp:{pair.Spt}@{pair.SptImage}\n", File.ReadAllText(Path.Combine(Source, "docker/Dockerfile")).ReplaceLineEndings("\n"));
+        Assert.Contains($"FROM ghcr.io/sp-tushonka/server-csharp:{pair.Spt}@{pair.SptImage} AS spt\n", File.ReadAllText(Path.Combine(Source, "docker/Dockerfile")).ReplaceLineEndings("\n"));
         Assert.Matches("^sha256:[0-9a-f]{64}$", pair.SptImage);
         var repository = new Repository(Source);
         Assert.Equal(pair, repository.Pair);
@@ -77,7 +77,7 @@ public sealed class PairTests : IDisposable
 
         Assert.Equal(new Version(before.Major, before.Minor, before.Build + 1).ToString(), version);
         Assert.Equal(next, repository.Pair);
-        Assert.Contains("server-csharp:5.0.99@sha256:new\n", File.ReadAllText(Path.Combine(_root, "docker/Dockerfile")));
+        Assert.Contains("server-csharp:5.0.99@sha256:new AS spt\n", File.ReadAllText(Path.Combine(_root, "docker/Dockerfile")));
         foreach (var name in new[] { "Core", "Web" })
             Assert.Contains($"<Version>{version}</Version>", File.ReadAllText(Path.Combine(_root, $"src/Manager.{name}/Manager.{name}.csproj")));
         Assert.Contains("Fika 3.99.0 instead of", repository.NotesOf(version));
@@ -105,6 +105,7 @@ public sealed class PairTests : IDisposable
         public Task<IReadOnlyList<string>> GetFilesAsync(int modId, int versionId, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<ForgeDependency>> GetDependenciesAsync(int modId, string version, string sptVersion, CancellationToken ct) => throw new NotSupportedException();
         public Task<SptRelease?> GetNewestSptAsync(CancellationToken ct) => throw new NotSupportedException();
+        public void Refresh() => throw new NotSupportedException();
         public Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct) => throw new NotSupportedException();
         public Task<string> DownloadAsync(int modId, ForgeVersion version, CancellationToken ct) => throw new NotSupportedException();
     }

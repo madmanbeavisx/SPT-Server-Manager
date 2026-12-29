@@ -804,6 +804,15 @@ setInterval(() => {
 
 $('signout').addEventListener('click', () => run(async () => { await api('logout', {}); showSignIn(); }));
 $('fika-retry').addEventListener('click', () => run(() => begin('fika/retry', {})));
+$('check-updates').addEventListener('click', () => run(async () => {
+  $('check-updates').disabled = true;
+  try {
+    await api('updates/check', {});
+    await loadMods();
+  } finally {
+    $('check-updates').disabled = false;
+  }
+}));
 $('update-all').addEventListener('click', () => plan('update', mods.filter(forAll).flatMap(mod => mod.ids)));
 $('search-form').addEventListener('submit', search);
 $('upload').addEventListener('click', () => {

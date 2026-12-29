@@ -36,7 +36,7 @@ internal sealed class ModSearch(
 internal sealed class FileSides(IForgeClient forge, TimeProvider time, ILogger<FileSides> log)
 {
     private const int Most = 500;
-    private static readonly TimeSpan Life = TimeSpan.FromHours(1);
+    private static readonly TimeSpan Life = TimeSpan.FromDays(7); // The files of a release do not change.
 
     private readonly Lock _lock = new();
     private readonly Dictionary<int, (DateTimeOffset Until, (bool Server, bool Client) Sides)> _known = [];

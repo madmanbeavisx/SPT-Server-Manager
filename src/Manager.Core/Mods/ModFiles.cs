@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Manager.Core.Archives;
+using Manager.Core.Server;
 using static Manager.Core.Mods.LinkSafeFiles;
 
 namespace Manager.Core.Mods;
@@ -85,7 +86,10 @@ public class ModFiles(ManagerPaths paths, ModArchive archives, IModStore store) 
         Delete(paths.ClientFiles(mod.ModId));
     }
 
-    public IReadOnlyList<string> AddedByHand(IReadOnlyList<InstalledMod> installed)
+    public IReadOnlyList<string> AddedByHand(IReadOnlyList<InstalledMod> installed) =>
+        NotInstalled(installed).Where(name => name != SaveMod.Folder).ToList();
+
+    private IReadOnlyList<string> NotInstalled(IReadOnlyList<InstalledMod> installed)
     {
         if (!Directory.Exists(paths.UserMods)) return [];
         var owned = installed
@@ -156,7 +160,7 @@ public class ModFiles(ManagerPaths paths, ModArchive archives, IModStore store) 
         var exact = incoming.Select(p => p.Split('/')[0]).ToHashSet(StringComparer.Ordinal);
         var anyCase = exact.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var own = old.Select(p => p[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (AddedByHand(installed).FirstOrDefault(h => exact.Contains(h) || (anyCase.Contains(h) && !own.Contains(h)))
+        if (NotInstalled(installed).FirstOrDefault(h => exact.Contains(h) || (anyCase.Contains(h) && !own.Contains(h)))
             is { } taken)
             throw new ModRefusedException($"The folder {taken} in user/mods was added by hand.");
     }

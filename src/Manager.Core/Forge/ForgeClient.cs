@@ -8,19 +8,23 @@ namespace Manager.Core.Forge;
 
 /// <summary>
 /// Talks to the Forge's API. Adapter: turns its JSON into the manager's own types.
-/// Answers are kept for a while (cache-aside), and downloads run one at a time.
-/// Keep one instance, so that the cache and the download queue are shared.
+/// Answers are kept as long as the Forge asks for (cache-aside), and downloads run one at a time.
+/// Keep one instance, so that the cache, the request limits and the download queue are shared.
 /// </summary>
 public class ForgeClient : IForgeClient
 {
-    private const string BaseAddress = "https://sp-mod.com/api/v0";
+    private const string Host = "sp-mod.com";
+    private const string BaseAddress = $"https://{Host}/api/v0";
     private const string UserAgent = "spt-server-manager/1.0";
     private const string Unreachable = "The Forge can't be reached.";
     private const string Unreadable = "The Forge sent an answer that can't be read.";
     private const int MaxRedirects = 10;
 
-    private static readonly TimeSpan Short = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan Long = TimeSpan.FromHours(1);
+    // What the Forge asks of its users. It does not say how long a ban lasts, so the day is a guess.
+    private static readonly TimeSpan Life = TimeSpan.FromHours(2);
+    private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan Blocked = TimeSpan.FromHours(1);
+    private static readonly TimeSpan Banned = TimeSpan.FromDays(1);
     private static readonly int[] RetrySeconds = [5, 10, 20, 40];
     private static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan LongestSilence = TimeSpan.FromMinutes(1);
@@ -36,7 +40,8 @@ public class ForgeClient : IForgeClient
     private readonly TimeProvider _time;
     private readonly string _downloads;
     private readonly long _maxBytes;
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Until, object Value)> _cache = new();
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Since, object Value)> _cache = new();
+    private readonly ForgeBudget _budget;
     private readonly SemaphoreSlim _downloadGate = new(1, 1);
 
     /// <param name="handler">Must not follow redirects itself; use <see cref="CreateHandler"/>.</param>
@@ -44,6 +49,7 @@ public class ForgeClient : IForgeClient
     {
         _http = new HttpClient(handler, disposeHandler: false);
         _time = time;
+        _budget = new ForgeBudget(time);
         _downloads = downloadFolder;
         _maxBytes = maxBytes;
     }
@@ -54,28 +60,26 @@ public class ForgeClient : IForgeClient
     public Task<IReadOnlyList<ForgeMod>> SearchAsync(string text, string sptVersion, CancellationToken ct) =>
         ReadAsync<IReadOnlyList<ForgeMod>, List<ModDto>>(
             $"/mods?query={Escape(text)}&filter[spt_version]={Escape(sptVersion)}&include=versions&per_page=20",
-            Short,
             mods => mods.Select(m => ToMod(m, Newest(m.Versions ?? [], sptVersion, null))).ToList(),
             ct);
 
     public async Task<ForgeMod> GetModAsync(int modId, string sptVersion, string? version, CancellationToken ct)
     {
-        var mod = await ReadAsync<ModDto, ModDto>($"/mod/{modId}", Long, m => m, ct);
+        var mod = await ReadAsync<ModDto, ModDto>($"/mod/{modId}", m => m, ct);
         var versions = await ReadAsync<List<VersionDto>, List<VersionDto>>(
-            $"/mod/{modId}/versions?filter[spt_version]={Escape(sptVersion)}&per_page=50&sort=-version", Long, NoGaps, ct);
+            $"/mod/{modId}/versions?filter[spt_version]={Escape(sptVersion)}&per_page=50&sort=-version", NoGaps, ct);
         return ToMod(mod, Newest(versions, sptVersion, version));
     }
 
     public Task<IReadOnlyList<string>> GetFilesAsync(int modId, int versionId, CancellationToken ct) =>
         ReadAsync<IReadOnlyList<string>, FileTreeDto>(
-            $"/mod/{modId}/versions/{versionId}/file-tree", Long, tree => NoGaps(tree.Files), ct, ifNotFound: []);
+            $"/mod/{modId}/versions/{versionId}/file-tree", tree => NoGaps(tree.Files), ct, ifNotFound: [], extra: true);
 
     public Task<IReadOnlyList<ForgeDependency>> GetDependenciesAsync(int modId, string version, string sptVersion, CancellationToken ct)
     {
         var pair = $"{modId}:{version.Trim()}";
         return ReadAsync<IReadOnlyList<ForgeDependency>, JsonElement>(
             $"/mods/dependencies?mods={Escape(pair)}&spt_version={Escape(sptVersion)}",
-            Long,
             data =>
             {
                 // A mod without dependencies has an empty list; a missing entry means the Forge doesn't know it.
@@ -88,7 +92,7 @@ public class ForgeClient : IForgeClient
 
     public async Task<SptRelease?> GetNewestSptAsync(CancellationToken ct)
     {
-        var releases = await ReadAsync<List<SptDto>, List<SptDto>>("/spt/versions?per_page=20&sort=-version", Short, NoGaps, ct);
+        var releases = await ReadAsync<List<SptDto>, List<SptDto>>("/spt/versions?per_page=20&sort=-version", NoGaps, ct);
         return releases
             .Where(r => string.IsNullOrEmpty(r.VersionLabels))
             .OrderByDescending(r => r.Version, ModVersionOrder.Instance)
@@ -104,12 +108,17 @@ public class ForgeClient : IForgeClient
         var mods = string.Join(',', installed.OrderBy(m => m.Key).Select(m => $"{m.Key}:{m.Value.Trim()}"));
         return await ReadAsync<UpdateReport, UpdatesDto>(
             $"/mods/updates?mods={Escape(mods)}&spt_version={Escape(sptVersion)}",
-            Short,
             data => new UpdateReport(
                 data.Updates.ToDictionary(u => u.CurrentVersion.ModId, u => ToVersion(u.RecommendedVersion)),
                 data.BlockedUpdates.ToDictionary(b => b.CurrentVersion.ModId, Reason),
                 data.IncompatibleWithSpt.Select(m => m.ModId).ToHashSet()),
             ct);
+    }
+
+    public void Refresh()
+    {
+        var now = _time.GetUtcNow();
+        foreach (var old in _cache.Where(e => now - e.Value.Since >= Fresh).ToList()) _cache.TryRemove(old);
     }
 
     public async Task<string> DownloadAsync(int modId, ForgeVersion version, CancellationToken ct)
@@ -191,11 +200,14 @@ public class ForgeClient : IForgeClient
         static ForgeUnavailableException Unsafe() => new("The download link can't be followed safely.");
     }
 
-    // Sends a GET, waiting and trying again while the server says it is busy.
-    private async Task<HttpResponseMessage> SendAsync(Uri address, HttpCompletionOption completion, CancellationToken ct)
+    // Sends a GET. Other sites than the Forge are asked again while they say they are busy. The Forge blocks for an hour
+    // instead, in which every further request would be in vain.
+    private async Task<HttpResponseMessage> SendAsync(Uri address, HttpCompletionOption completion, CancellationToken ct, bool extra = false)
     {
+        var forge = address.Host == Host;
         for (var attempt = 0; ; attempt++)
         {
+            if (forge) await _budget.SpendAsync(extra, ct);
             using var request = new HttpRequestMessage(HttpMethod.Get, address);
             request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
             var response = await NetworkAsync(() => _http.SendAsync(request, completion, ct), ct);
@@ -203,8 +215,14 @@ public class ForgeClient : IForgeClient
 
             var asked = response.Headers.RetryAfter;
             response.Dispose();
+            if (forge)
+            {
+                var length = asked?.Delta ?? asked?.Date - _time.GetUtcNow() ?? Blocked;
+                _budget.Block(length > Blocked ? length : Blocked);
+                _budget.ThrowIfBlocked();
+            }
             if (attempt == RetrySeconds.Length)
-                throw new ForgeUnavailableException("The Forge is busy. Try again later.");
+                throw new ForgeUnavailableException("The download site is busy. Try again later.");
 
             var wait = asked?.Delta ?? asked?.Date - _time.GetUtcNow() ?? TimeSpan.FromSeconds(RetrySeconds[attempt]);
             wait = TimeSpan.FromTicks(Math.Clamp(wait.Ticks, 0, LongestWait.Ticks));
@@ -227,24 +245,31 @@ public class ForgeClient : IForgeClient
     }
 
     private async Task<TResult> ReadAsync<TResult, TData>(
-        string path, TimeSpan keep, Func<TData, TResult> map, CancellationToken ct, TResult? ifNotFound = null)
+        string path, Func<TData, TResult> map, CancellationToken ct, TResult? ifNotFound = null, bool extra = false)
         where TResult : class
     {
         ct.ThrowIfCancellationRequested();
         var now = _time.GetUtcNow();
-        if (_cache.TryGetValue(path, out var kept) && now < kept.Until) return (TResult)kept.Value;
+        if (_cache.TryGetValue(path, out var kept) && now - kept.Since < Life) return (TResult)kept.Value;
 
-        using var response = await SendAsync(new Uri(BaseAddress + path), HttpCompletionOption.ResponseContentRead, ct);
-        // A missing answer is not kept: the Forge may have it a moment later.
-        if (response.StatusCode == HttpStatusCode.NotFound && ifNotFound is not null) return ifNotFound;
+        using var response = await SendAsync(new Uri(BaseAddress + path), HttpCompletionOption.ResponseContentRead, ct, extra);
+        if (response.StatusCode == HttpStatusCode.NotFound && ifNotFound is not null) return Keep(ifNotFound);
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+        {
+            _budget.Block(Banned);
+            _budget.ThrowIfBlocked();
+        }
         if (!response.IsSuccessStatusCode)
             throw new ForgeUnavailableException($"The Forge answered with error {(int)response.StatusCode}.");
         var body = await NetworkAsync(() => response.Content.ReadAsStringAsync(ct), ct);
-        var result = Parse(body, map);
+        return Keep(Parse(body, map));
 
-        foreach (var old in _cache.Where(e => e.Value.Until <= now).ToList()) _cache.TryRemove(old.Key, out _);
-        _cache[path] = (_time.GetUtcNow() + keep, result);
-        return result;
+        TResult Keep(TResult result)
+        {
+            foreach (var old in _cache.Where(e => now - e.Value.Since >= Life).ToList()) _cache.TryRemove(old);
+            _cache[path] = (_time.GetUtcNow(), result);
+            return result;
+        }
     }
 
     private static TResult Parse<TResult, TData>(string body, Func<TData, TResult> map)

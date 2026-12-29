@@ -1,3 +1,7 @@
+# The number after @ is this exact image, so that a changed one cannot slip in. versions.json has the same, and
+# tools/Versions changes both.
+FROM ghcr.io/sp-tushonka/server-csharp:5.0.1@sha256:9edec63d11e32f6ccdc594f752294858421601b81636d87c3c54f349f6b17d4a AS spt
+
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY src/Manager.Core/Manager.Core.csproj Manager.Core/
@@ -8,9 +12,12 @@ COPY src/ ./
 COPY versions.json /
 RUN dotnet publish Manager.Web --no-restore -c Release -o /app -p:UseAppHost=false
 
-# The number after @ is this exact image, so that a changed one cannot slip in. versions.json has the same, and
-# tools/Versions changes both.
-FROM ghcr.io/sp-tushonka/server-csharp:5.0.1@sha256:9edec63d11e32f6ccdc594f752294858421601b81636d87c3c54f349f6b17d4a
+# The manager's own server mod. It needs SPT's files.
+COPY --from=spt /opt/spt/SPTarkov.Server.Core.dll /opt/spt/SPTarkov.Common.dll /opt/spt/SPTarkov.DI.dll /opt/spt/SemanticVersioning.dll /spt/
+RUN dotnet build SaveOnClose -c Release -p:SptServerDir=/spt -o /save-on-close \
+    && install -D -m 0644 /save-on-close/SaveOnClose.dll /app/save-on-close/SaveOnClose.dll
+
+FROM spt
 
 # tini is the container's first process. It clears away what ended programs leave behind, and passes on Docker's
 # request to stop.

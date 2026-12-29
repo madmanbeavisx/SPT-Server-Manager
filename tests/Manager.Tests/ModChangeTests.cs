@@ -372,6 +372,7 @@ public sealed partial class ModChangeTests : IDisposable
             Task.FromResult<IReadOnlyList<ForgeDependency>>(Dependencies.GetValueOrDefault(modId) ?? []);
 
         public Task<SptRelease?> GetNewestSptAsync(CancellationToken ct) => throw new NotSupportedException();
+        public void Refresh() => throw new NotSupportedException();
 
         public Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct)
         {

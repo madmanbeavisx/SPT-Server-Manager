@@ -10,6 +10,9 @@ internal interface IUpdateChecker
 {
     /// <summary>Checks if it is time to, but does not wait long for the Forge.</summary>
     Task<UpdateNews> GetAsync(IReadOnlyList<InstalledMod> installed);
+
+    /// <summary>Makes the next look ask the Forge again.</summary>
+    void Refresh();
 }
 
 /// <summary>
@@ -20,7 +23,7 @@ internal sealed class UpdateChecker(
     IForgeClient forge, ManagerSettings settings, TimeProvider time, UserText text,
     IHostApplicationLifetime lifetime, ILogger<UpdateChecker> log) : IUpdateChecker
 {
-    private static readonly TimeSpan Every = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan Every = TimeSpan.FromHours(2);
     private static readonly TimeSpan AfterFailure = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
 
@@ -57,6 +60,12 @@ internal sealed class UpdateChecker(
             return entry is { Report: null, Error: null }
                 ? new UpdateNews(null, "Still checking for updates. Reload the page in a moment.")
                 : new UpdateNews(entry.Report, entry.Error);
+    }
+
+    public void Refresh()
+    {
+        forge.Refresh();
+        lock (_lock) _entry.Next = default;
     }
 
     // Never fails.

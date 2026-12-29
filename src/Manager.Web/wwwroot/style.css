@@ -47,7 +47,7 @@ section.grid-stack-item-content { display: flex; flex-direction: column; padding
 #card-menu button { justify-content: center; }
 #signin-form { max-width: 22rem; margin: 15vh auto 0; display: grid; gap: .75rem; }
 .title { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .5rem; }
-.title h2 { margin: 0; }
+.title h2 { margin: 0 auto 0 0; }
 .buttons, .row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .row input, .row select { flex: 1 1 10rem; }
 #file { flex-grow: 3; }

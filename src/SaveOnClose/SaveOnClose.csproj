@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A server mod that the manager puts into SPT. It is not in the solution, because it needs SPT's own files:
+       dotnet build src/SaveOnClose -p:SptServerDir=<folder with SPTarkov.Server.Core.dll> -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="$(SptServerDir)/SPTarkov.Server.Core.dll" Private="false" />
+    <Reference Include="$(SptServerDir)/SPTarkov.Common.dll" Private="false" />
+    <Reference Include="$(SptServerDir)/SPTarkov.DI.dll" Private="false" />
+    <Reference Include="$(SptServerDir)/SemanticVersioning.dll" Private="false" />
+  </ItemGroup>
+
+</Project>

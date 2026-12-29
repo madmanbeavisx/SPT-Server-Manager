@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <Reference Include="/spt/SPTarkov.Server.Core.dll" Private="false" />
+    <Reference Include="/spt/SPTarkov.DI.dll" Private="false" />
     <Reference Include="/spt/SemanticVersioning.dll" Private="false" />
   </ItemGroup>
 

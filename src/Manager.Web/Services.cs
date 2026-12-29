@@ -117,7 +117,8 @@ internal static class Services
             // The kept settings first, then the ones the manager insists on.
             return new SptServerProcess(
                 s.GetRequiredService<IProcessLauncher>(), s.GetRequiredService<IHealthProbe>(), log,
-                s.GetRequiredService<TimeProvider>(), kept, s.GetRequiredService<SptSettings>());
+                s.GetRequiredService<TimeProvider>(), kept, s.GetRequiredService<SptSettings>(),
+                new SaveMod(Path.Combine(AppContext.BaseDirectory, "save-on-close"), s.GetRequiredService<ManagerPaths>(), log.AddFromManager));
         });
     }
 

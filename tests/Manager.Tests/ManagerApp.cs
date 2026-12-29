@@ -242,6 +242,7 @@ internal sealed class ApiForge(string downloads) : IForgeClient
     public HashSet<int> Incompatible { get; } = [];
     public ConcurrentQueue<int> AskedAbout { get; } = new();
     public int UpdateChecks;
+    public int Refreshes;
     public int FileReads;
     public int MostFileReadsAtOnce;
 
@@ -301,6 +302,8 @@ internal sealed class ApiForge(string downloads) : IForgeClient
         await CallAsync(OnDependencies, ct);
         return [];
     }
+
+    public void Refresh() => Interlocked.Increment(ref Refreshes);
 
     public SptRelease? NewestSpt { get; set; }
 

@@ -61,13 +61,13 @@ public sealed class ForgeClientTests : IDisposable
     }
 
     [Fact]
-    public async Task Search_is_cached_for_ten_minutes()
+    public async Task Search_is_cached_for_two_hours()
     {
         _forge.Reply = _ => Fixture("forge-search.json");
         var client = Client();
 
         await client.SearchAsync("a", "5.0.0", _ct);
-        _time.Advance(TimeSpan.FromMinutes(9));
+        _time.Advance(TimeSpan.FromMinutes(119));
         await client.SearchAsync("a", "5.0.0", _ct);
         Assert.Single(_forge.Requests);
 
@@ -167,13 +167,13 @@ public sealed class ForgeClientTests : IDisposable
         Assert.Equal(matches, SptConstraint.Accepts(constraint, spt));
 
     [Fact]
-    public async Task A_mod_is_read_with_its_newest_matching_version_and_cached_for_an_hour()
+    public async Task A_mod_is_read_with_its_newest_matching_version_and_cached_for_two_hours()
     {
         _forge.Reply = r => Fixture(r.RequestUri!.AbsolutePath.EndsWith("/versions") ? "forge-versions.json" : "forge-mod.json");
         var client = Client();
 
         var mod = await client.GetModAsync(164, "5.0.0", null, _ct);
-        _time.Advance(TimeSpan.FromMinutes(59));
+        _time.Advance(TimeSpan.FromMinutes(119));
         var missing = await client.GetModAsync(164, "5.0.0", "1.4.8", _ct);
 
         Assert.Equal("1.4.9", mod.Version!.Version);
@@ -198,7 +198,7 @@ public sealed class ForgeClientTests : IDisposable
         var client = Client();
         Assert.Empty(await client.GetFilesAsync(164, 1, _ct));
         Assert.Empty(await client.GetFilesAsync(164, 1, _ct));
-        Assert.Equal(3, _forge.Requests.Count);
+        Assert.Equal(2, _forge.Requests.Count);
         Assert.Equal("https://sp-mod.com/api/v0/mod/164/versions/17794/file-tree", _forge.Requests[0].Url);
     }
 
@@ -288,12 +288,13 @@ public sealed class ForgeClientTests : IDisposable
     }
 
     [Fact]
-    public async Task Download_waits_on_429()
+    public async Task Download_from_another_site_waits_on_429()
     {
+        const string elsewhere = "https://github.com/a/b.zip";
         var replies = new Queue<HttpResponseMessage>([TooMany(TimeSpan.FromSeconds(2)), Bytes("abc")]);
         _forge.Reply = _ => replies.Dequeue();
 
-        var download = Client().DownloadAsync(1, Version(), _ct);
+        var download = Client().DownloadAsync(1, Version(link: elsewhere), _ct);
         await _time.TimerStarted();
         _time.Advance(TimeSpan.FromSeconds(1.9));
         Assert.False(download.IsCompleted);
@@ -304,7 +305,7 @@ public sealed class ForgeClientTests : IDisposable
 
         _forge.Reply = _ => TooMany();
         _forge.Requests.Clear();
-        var failing = Client().DownloadAsync(2, Version(), _ct);
+        var failing = Client().DownloadAsync(2, Version(link: elsewhere), _ct);
         foreach (var seconds in new[] { 5, 10, 20, 40 })
         {
             Assert.Equal(TimeSpan.FromSeconds(seconds), await _time.TimerStarted());
@@ -315,17 +316,94 @@ public sealed class ForgeClientTests : IDisposable
         Assert.Equal(5, _forge.Requests.Count);
     }
 
-    [Fact]
-    public async Task Api_reads_wait_on_429_too()
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, 1)]
+    [InlineData(HttpStatusCode.Forbidden, 24)]
+    public async Task Nothing_is_asked_while_the_Forge_blocks_this_address(HttpStatusCode status, int hours)
     {
-        var replies = new Queue<HttpResponseMessage>([TooMany(), Fixture("forge-search.json")]);
-        _forge.Reply = _ => replies.Dequeue();
+        var client = Client();
+        _forge.Reply = _ => Fixture("forge-search.json");
+        await client.SearchAsync("kept", "5.0.0", _ct);
+        _forge.Reply = _ => Json("", status);
+        await Assert.ThrowsAsync<ForgeUnavailableException>(() => client.SearchAsync("a", "5.0.0", _ct));
+        Assert.Equal(2, _forge.Requests.Count);
 
-        var search = Client().SearchAsync("a", "5.0.0", _ct);
-        Assert.Equal(TimeSpan.FromSeconds(5), await _time.TimerStarted());
-        _time.Advance(TimeSpan.FromSeconds(5));
+        _forge.Reply = _ => Fixture("forge-search.json");
+        Assert.Single(await client.SearchAsync("kept", "5.0.0", _ct));
+        _time.Advance(TimeSpan.FromHours(hours) - TimeSpan.FromMinutes(5));
+        var refused = await Assert.ThrowsAsync<ForgeUnavailableException>(() => client.SearchAsync("b", "5.0.0", _ct));
+        Assert.Contains("in 5 minutes", refused.Message);
+        await Assert.ThrowsAsync<ForgeUnavailableException>(() => client.DownloadAsync(1, Version(), _ct));
+        Assert.Equal(2, _forge.Requests.Count);
 
-        Assert.Single(await search);
+        _time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Single(await client.SearchAsync("b", "5.0.0", _ct));
+    }
+
+    [Fact]
+    public async Task A_longer_wait_that_the_Forge_asks_for_is_kept()
+    {
+        var client = Client();
+        _forge.Reply = _ => TooMany(TimeSpan.FromHours(3));
+        await Assert.ThrowsAsync<ForgeUnavailableException>(() => client.SearchAsync("a", "5.0.0", _ct));
+
+        _time.Advance(TimeSpan.FromHours(2));
+        var refused = await Assert.ThrowsAsync<ForgeUnavailableException>(() => client.SearchAsync("a", "5.0.0", _ct));
+
+        Assert.Contains("in 1 hour", refused.Message);
+        Assert.Single(_forge.Requests);
+    }
+
+    [Fact]
+    public async Task A_refused_download_does_not_count_as_a_ban()
+    {
+        var client = Client();
+        _forge.Reply = _ => Json("", HttpStatusCode.Forbidden);
+        await Assert.ThrowsAsync<ForgeUnavailableException>(() => client.DownloadAsync(1, Version(), _ct));
+
+        _forge.Reply = _ => Fixture("forge-search.json");
+        Assert.Single(await client.SearchAsync("a", "5.0.0", _ct));
+    }
+
+    [Fact]
+    public async Task File_lists_stop_at_60_requests_a_minute_and_the_rest_waits_at_90()
+    {
+        var client = Client();
+        _forge.Reply = r => r.RequestUri!.AbsolutePath.EndsWith("/file-tree") ? Fixture("forge-file-tree.json") : Fixture("forge-search.json");
+        for (var i = 0; i < 60; i++) await client.GetFilesAsync(1, i, _ct);
+
+        await Assert.ThrowsAsync<ForgeUnavailableException>(() => client.GetFilesAsync(1, 60, _ct));
+        Assert.Equal(60, _forge.Requests.Count);
+        for (var i = 0; i < 30; i++) await client.SearchAsync("a" + i, "5.0.0", _ct);
+        Assert.Equal(90, _forge.Requests.Count);
+
+        var waiting = client.SearchAsync("late", "5.0.0", _ct);
+        Assert.Equal(TimeSpan.FromMinutes(1), await _time.TimerStarted());
+        Assert.False(waiting.IsCompleted);
+        Assert.Equal(90, _forge.Requests.Count);
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Single(await waiting);
+        await client.GetFilesAsync(1, 60, _ct);
+        Assert.Equal(92, _forge.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Answers_older_than_five_minutes_are_asked_for_again_after_a_refresh()
+    {
+        var client = Client();
+        _forge.Reply = _ => Fixture("forge-search.json");
+        await client.SearchAsync("a", "5.0.0", _ct);
+
+        _time.Advance(TimeSpan.FromMinutes(4));
+        client.Refresh();
+        await client.SearchAsync("a", "5.0.0", _ct);
+        Assert.Single(_forge.Requests);
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        client.Refresh();
+        await client.SearchAsync("a", "5.0.0", _ct);
+        Assert.Equal(2, _forge.Requests.Count);
     }
 
     [Fact]
