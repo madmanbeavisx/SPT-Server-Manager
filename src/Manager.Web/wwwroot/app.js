@@ -134,6 +134,8 @@ function showStatus() {
   for (const node of document.querySelectorAll('[data-change]')) node.disabled = busy || planning || 'locked' in node.dataset;
   $('upload').textContent = upload ? 'Cancel the upload' : 'Upload a mod';
   $('upload').disabled = !upload && (busy || planning);
+  $('spt-update').hidden = !status.sptUpdate;
+  if (status.sptUpdate) setText('spt-update', `Update SPT to ${status.sptUpdate.version}`);
   if (!status.lastError) dismissed = null;
   showNotice('last-error', status.lastError === dismissed ? '' : status.lastError);
 }
@@ -198,11 +200,11 @@ async function loadMods() {
 
 const listOf = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 
-// What an update to the next version of the panel means for SPT, Fika and the mods, as [text, is a warning].
+// What an update of SPT or of the panel means for SPT, Fika and the mods, as [text, is a warning].
 function nextNotes({ next, spt, fikaPin }) {
   const brings = [next.spt !== spt && `SPT ${next.spt}`, !fikaPin && `Fika ${next.fika}`].filter(Boolean);
   const notes = [];
-  if (brings.length) notes.push([`Panel ${next.panel} brings ${listOf(brings)}, tested together.`]);
+  if (brings.length) notes.push([next.panel ? `Panel ${next.panel} brings ${listOf(brings)}, tested together.` : `This panel was tested with ${listOf(brings)}. You can update SPT here.`]);
   if (next.spt === spt) return notes;
   if (!next.pinFits) notes.push([`FIKA_VERSION in compose.yaml holds Fika at ${fikaPin}, which does not support SPT ${next.spt}. Change or remove it first.`, true]);
   if (next.unsupported.length) notes.push([`No version for SPT ${next.spt} yet: ${listOf(next.unsupported)}. SPT may then load no mods at all, so remove them first or wait.`, true]);
@@ -216,7 +218,7 @@ async function loadVersions() {
   const number = ++versionsNumber;
   const versions = await api('versions');
   if (number !== versionsNumber) return;
-  const { spt, newest, url, fika, testedFika, fikaPin, next } = versions;
+  const { spt, newest, url, fika, testedSpt, testedFika, fikaPin, next } = versions;
   const fikaRow = mods.find(mod => mod.builtIn);
   const entry = (name, version, more) => {
     const about = el('dd', version ?? 'not installed');
@@ -232,7 +234,7 @@ async function loadVersions() {
   $('version-list').replaceChildren(
     ...entry('SPT', spt, news),
     ...entry('Fika', fika, fikaNews && el('span', fikaNews, 'muted')),
-    ...entry('Tested', `SPT ${spt} with Fika ${testedFika}`));
+    ...entry('Tested', `SPT ${testedSpt} with Fika ${testedFika}`));
   const notes = next ? nextNotes(versions) : [];
   if (newest && next?.spt !== newest) notes.push([`SPT ${newest} comes with a later version of this panel, once it is tested with Fika.`]);
   nextWarnings = notes.filter(([, warning]) => warning).map(([text]) => text);
@@ -407,6 +409,14 @@ function isReplaced() {
   return true;
 }
 
+async function updateSpt() {
+  const { version } = status.sptUpdate;
+  if (!mayDiscard()) return;
+  if (!confirm([`Update SPT to ${version}? It is downloaded first (about 0.7 GB) while SPT keeps running. Then SPT stops, which ends any raid that is running, and this page is away for a short time.`,
+    `If SPT ${version} does not run with your mods, the old one comes back.`, `All players need SPT ${version} afterwards.`, ...nextWarnings].join('\n\n'))) return;
+  await begin('spt/update', {});
+}
+
 const updateCommands = 'docker compose pull\ndocker compose up -d';
 
 async function loadNews() {
@@ -418,7 +428,8 @@ async function loadNews() {
   setText('news-error', news.error ? `The last update did not work. ${news.error}` : '');
   $('news-link').href = news.url;
   $('news-update').hidden = !news.canUpdate;
-  $('news-copy').hidden = news.canUpdate;
+  $('news-copy').hidden = news.canUpdate || news.byDownload;
+  $('news-download').hidden = !news.byDownload;
 }
 
 async function updatePanel() {
@@ -796,6 +807,7 @@ for (const action of ['start', 'stop', 'restart']) {
 
 $('news-update').addEventListener('click', () => run(updatePanel));
 $('news-copy').addEventListener('click', copyCommands);
+$('spt-update').addEventListener('click', () => run(updateSpt));
 setInterval(() => {
   if ($('app').hidden) return;
   loadNews().catch(() => {});

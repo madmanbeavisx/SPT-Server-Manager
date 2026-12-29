@@ -17,9 +17,9 @@ public sealed class ZipArchiveReader(long maxBytes = ModArchive.MaxBytes) : IArc
             .ToList();
     }
 
-    public void Extract(string file, IReadOnlyDictionary<string, string> entryToTarget)
+    public void Extract(string file, IReadOnlyDictionary<string, string> entryToTarget, Action<int>? written = null)
     {
-        var budget = new ByteBudget(maxBytes);
+        var budget = new ByteBudget(maxBytes, written);
         using var zip = ZipFile.OpenRead(file);
         foreach (var entry in zip.Entries)
         {

@@ -17,6 +17,34 @@ COPY --from=spt /opt/spt/SPTarkov.Server.Core.dll /opt/spt/SPTarkov.Common.dll /
 RUN dotnet build SaveOnClose -c Release -p:SptServerDir=/spt -o /save-on-close \
     && install -D -m 0644 /save-on-close/SaveOnClose.dll /app/save-on-close/SaveOnClose.dll
 
+# ---- The downloads for Windows and Linux without Docker ----
+#   docker build -f docker/Dockerfile --target standalone -o artifacts/standalone .
+# The image does not need these stages, so its build leaves them out.
+FROM build AS standalone-files
+# Microsoft's .NET with ASP.NET Core, for the manager and SPT. The checksums are from
+# https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json
+ARG DOTNET=10.0.16
+ARG DOTNET_WIN=f269067d5c062825b6fde8a098fe04454827dc33f61a553214526b436199d717dd800e601e4c357deb49662614ce30a1cc7e809b6d12ee0e6c8bacf94beb6c8f
+ARG DOTNET_LINUX=83b3fb5c730d118e3dfc23b3ec3bc52b3340bf793a73ed16c1e4d15fc8baf85ebe4b4d52f5ca2dc542dda67a55c060bc8911204ba2f3217d4b644b966cf1aa72
+RUN apt-get update && apt-get install -y --no-install-recommends unzip zip && rm -rf /var/lib/apt/lists/*
+WORKDIR /dotnet
+RUN url=https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/$DOTNET/aspnetcore-runtime-$DOTNET \
+    && curl -fsSL -o win.zip $url-win-x64.zip && curl -fsSL -o linux.tar.gz $url-linux-x64.tar.gz \
+    && echo "$DOTNET_WIN  win.zip" | sha512sum -c - && echo "$DOTNET_LINUX  linux.tar.gz" | sha512sum -c -
+WORKDIR /src
+# The small programs that start app/Manager.Web.dll with the .NET next to that folder.
+RUN for system in win-x64 linux-x64; do \
+        dotnet publish Manager.Web -r $system --self-contained false -c Release -o /starters/$system \
+            -p:AppHostDotNetSearch=AppRelative -p:AppHostRelativeDotNet=../dotnet || exit 1; \
+    done
+COPY LICENSE.md docker/standalone/ /texts/
+COPY docker/standalone.sh /
+RUN sh /standalone.sh
+
+FROM scratch AS standalone
+COPY --from=standalone-files /downloads /
+
+# ---- The image ----
 FROM spt
 
 # tini is the container's first process. It clears away what ended programs leave behind, and passes on Docker's

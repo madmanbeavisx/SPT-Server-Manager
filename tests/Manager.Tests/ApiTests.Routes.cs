@@ -57,7 +57,7 @@ public sealed partial class ApiTests
 
         var status = await app.StatusAsync();
 
-        Assert.Equal(["state", "runningSince", "sptVersion", "fikaVersion", "busy", "step", "lastError", "panelPassword", "packCode", "modsRejected", "rejectionReason", "managerVersion"], Names(status));
+        Assert.Equal(["state", "runningSince", "sptVersion", "fikaVersion", "busy", "step", "lastError", "panelPassword", "packCode", "modsRejected", "rejectionReason", "managerVersion", "sptUpdate"], Names(status));
         Assert.Equal(("running", "5.0.0", "3.0.0"), (Text(status, "state"), Text(status, "sptVersion"), Text(status, "fikaVersion")));
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), status.GetProperty("runningSince").GetDateTimeOffset());
         Assert.Equal((null, null), (Text(status, "step"), Text(status, "lastError")));
@@ -171,7 +171,7 @@ public sealed partial class ApiTests
         {
             var refused = await app.PostAsync(path, body);
             Assert.Equal(HttpStatusCode.Conflict, refused.Code);
-            Assert.Equal("The last undo is not finished. Restart the container to try it again.", refused.Message);
+            Assert.Equal("The last undo is not finished. Restart the manager to try it again.", refused.Message);
         }
         Assert.Empty(app.Spt.Calls);
         Assert.Equal(HttpStatusCode.OK, (await app.PostAsync("server/stop")).Code);
@@ -746,6 +746,37 @@ public sealed partial class ApiTests
         await app.SignedInAsync();
 
         Assert.Equal("hand", Assert.Single(Items((await app.GetAsync("mods")).Json, "byHand")).GetString());
+    }
+
+    [Fact]
+    public async Task SPT_left_from_before_has_to_be_stopped_first()
+    {
+        var app = App().WithFika();
+        app.Spt.Leftover = true;
+        await app.SignedInAsync();
+
+        Assert.Contains("still running from before", (await app.StatusAsync()).GetProperty("lastError").GetString());
+        Assert.Contains("Click Stop", (await app.PostAsync("server/start")).Message);
+        Assert.Contains("Click Stop", (await app.PostAsync("plan", new { kind = "remove", modIds = new[] { FikaMods.Server } })).Message);
+        Assert.Empty(app.Spt.Calls);
+
+        await app.PostAsync("server/stop");
+        app.Spt.Leftover = false;
+        Assert.Equal(HttpStatusCode.OK, (await app.PostAsync("server/start")).Code);
+
+        var status = await app.IdleAsync();
+        Assert.Equal(["stop", "start"], app.Spt.Calls);
+        Assert.Equal(JsonValueKind.Null, status.GetProperty("lastError").ValueKind);
+    }
+
+    [Fact]
+    public async Task The_page_says_what_keeps_SPT_from_starting()
+    {
+        var app = App().WithFika();
+        app.Spt.OnStart = spt => spt.StartError = "SPT could not be started: Port 6969 is in use by another program.";
+        await app.SignedInAsync();
+
+        Assert.Contains("Port 6969", (await app.StatusAsync()).GetProperty("lastError").GetString());
     }
 
     [Fact]

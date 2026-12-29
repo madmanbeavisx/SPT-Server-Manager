@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+
+- New: SPT Server Manager without Docker, as a download for Windows and one for Linux. Extract it, start it, and a page in the browser sets everything up: a new SPT server, or an SPT folder that you already have. See "Without Docker" in the readme.
+- New there: `autostart on` starts the manager with the computer, and `reset-password` helps if you forgot the password.
+- New there: a button that updates SPT. If the new SPT does not run with your mods, the old one comes back.
+- Docker stays as it was. Nothing changes if you use the image.
+
 ## 1.4.2
 
 - Fixed: SPT only saves profiles about once a minute and not when it closes, so a stop or restart could lose the last minute of progress. The manager now adds a small server mod of its own, "Save on close", that saves all profiles when SPT closes. It is in `user/mods/spt-server-manager`. Players do not need it. After a crash or a forced end, the last minute can still be lost.

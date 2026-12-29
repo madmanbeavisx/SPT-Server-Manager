@@ -6,7 +6,7 @@ namespace Versions;
 /// <summary>The files of this repository that name versions.</summary>
 internal sealed partial class Repository(string root)
 {
-    private static readonly string[] Projects = ["src/Manager.Core/Manager.Core.csproj", "src/Manager.Web/Manager.Web.csproj"];
+    private static readonly string[] Projects = ["src/Manager.Core/Manager.Core.csproj", "src/Manager.Web/Manager.Web.csproj", "src/SaveOnClose/SaveOnClose.csproj"];
 
     public TestedPair Pair => TestedPair.Parse(Read("versions.json"));
 

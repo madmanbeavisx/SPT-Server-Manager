@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Manager.Core.Host;
 
 /// <summary>What this server uses. Null for what cannot be read here, or is not known yet. Sizes are in bytes.</summary>
@@ -10,8 +8,8 @@ public sealed record Usage(
     double? Cpu, int Cores, long? OwnMemory, long? Memory, long? MemoryTotal,
     long? Disk, long? DiskTotal, long? SptSize, long? BackupsSize);
 
-/// <summary>Reads what Linux says about the computer and the container. Asking often costs little.</summary>
-public sealed class UsageReader(ManagerPaths paths, TimeProvider time, string proc = "/proc", string cgroup = "/sys/fs/cgroup")
+/// <summary>What the system says about the computer, and the sizes of the folders. Asking often costs little.</summary>
+public sealed class UsageReader(ManagerPaths paths, TimeProvider time, IUsageSource source)
 {
     private static readonly TimeSpan ShortestSample = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SizesStayGood = TimeSpan.FromMinutes(5); // Adding up many files takes a while.
@@ -30,44 +28,23 @@ public sealed class UsageReader(ManagerPaths paths, TimeProvider time, string pr
         {
             MeasureCpu();
             MeasureSizes();
-            var (memory, total) = Memory();
+            var memory = source.Memory();
             var (disk, diskTotal) = Disk();
-            return new Usage(_cpu, _cores, OwnMemory(), memory, total, disk, diskTotal, _sizes?.Spt, _sizes?.Backups);
+            return new Usage(_cpu, _cores, source.Own(), memory?.Used, memory?.Total, disk, diskTotal, _sizes?.Spt, _sizes?.Backups);
         }
     }
 
     /// <summary>Done when the sizes that the last <see cref="Read"/> asked for are known.</summary>
     internal Task Measuring => _measuring;
 
-    // Linux counts since it started, so how busy it is comes from two looks.
     private void MeasureCpu()
     {
         var now = time.GetUtcNow();
         if (_sample is { } recent && now - recent.At < ShortestSample) return;
-        var lines = Lines(Path.Combine(proc, "stat"));
-        var counts = lines.FirstOrDefault(line => line.StartsWith("cpu ", StringComparison.Ordinal))?
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1).Take(8).Select(Number).ToArray();
-        if (counts is not { Length: 8 }) return;
-
-        _cores = lines.Count(line => line.StartsWith("cpu", StringComparison.Ordinal) && char.IsAsciiDigit(line.ElementAtOrDefault(3)));
-        var all = counts.Sum();
-        var busy = all - counts[3] - counts[4]; // Without idle, and waiting for the disk.
+        if (source.Cpu() is not var (busy, all, cores)) return;
+        _cores = cores;
         if (_sample is { } last && all > last.All) _cpu = Math.Clamp((double)(busy - last.Busy) / (all - last.All), 0, 1);
         _sample = (busy, all, now);
-    }
-
-    private (long?, long?) Memory()
-    {
-        var values = Values(Path.Combine(proc, "meminfo"));
-        return values.TryGetValue("MemTotal:", out var total) && values.TryGetValue("MemAvailable:", out var free)
-            ? ((total - free) * 1024, total * 1024) : (null, null);
-    }
-
-    private long? OwnMemory()
-    {
-        if (Lines(Path.Combine(cgroup, "memory.current")) is not [var text, ..]) return null;
-        // Files that Linux only keeps in memory while there is room do not count.
-        return Math.Max(0, Number(text) - Values(Path.Combine(cgroup, "memory.stat")).GetValueOrDefault("inactive_file"));
     }
 
     private (long?, long?) Disk()
@@ -121,24 +98,4 @@ public sealed class UsageReader(ManagerPaths paths, TimeProvider time, string pr
             return 0; // Deleted meanwhile.
         }
     }
-
-    private static string[] Lines(string file)
-    {
-        try
-        {
-            return File.ReadAllLines(file);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return [];
-        }
-    }
-
-    private static Dictionary<string, long> Values(string file) => Lines(file)
-        .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-        .Where(parts => parts.Length > 1)
-        .DistinctBy(parts => parts[0])
-        .ToDictionary(parts => parts[0], parts => Number(parts[1]));
-
-    private static long Number(string text) => long.TryParse(text, CultureInfo.InvariantCulture, out var number) ? number : 0;
 }

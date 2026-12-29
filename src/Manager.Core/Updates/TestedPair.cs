@@ -4,7 +4,8 @@ using System.Text.Json;
 namespace Manager.Core.Updates;
 
 /// <summary>The versions of SPT and Fika that a version of the manager was tested with. In versions.json.</summary>
-public sealed record TestedPair(string Spt, string SptImage, string Fika)
+/// <param name="SptFile">Null in versions before 1.5.</param>
+public sealed record TestedPair(string Spt, string SptImage, string Fika, SptFile? SptFile = null)
 {
     private static readonly JsonSerializerOptions Format = new(JsonSerializerDefaults.Web)
     {

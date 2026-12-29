@@ -37,7 +37,12 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
     public ISvmEnglish English { get; init; } = new FakeEnglish(null);
     public string? UpdaterDir { get; init; }
 
+    /// <summary>Set for the version without Docker.</summary>
+    public string? StandaloneDir { get; init; }
+
     public string? FikaPin { get; init; }
+    public string TestedSpt { get; init; } = "5.0.0";
+    public Manager.Core.Install.SptSource? SptSource { get; init; }
 
     /// <summary>Null to have it read from SPT's files.</summary>
     public string? SptVersion { get; init; } = "5.0.0";
@@ -56,13 +61,16 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
         builder.UseSetting("PRISTINE_CONFIGS", originals);
         builder.UseSetting("SPT_VERSION", SptVersion);
         builder.UseSetting("UPDATER_DIR", UpdaterDir);
+        builder.UseSetting(Manager.Web.StandaloneHome.Setting, StandaloneDir);
         builder.UseSetting("TESTED_FIKA", "3.0.0"); // The real one changes by itself.
+        builder.UseSetting("TESTED_SPT", TestedSpt);
         builder.UseSetting("FIKA_VERSION", FikaPin);
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IForgeClient>(Forge);
             services.AddSingleton<IServerProcess>(Spt);
             services.AddSingleton(Releases);
+            if (SptSource is not null) services.AddSingleton(SptSource);
             services.AddSingleton(Players);
             services.AddSingleton(English);
             services.AddSingleton<TimeProvider>(Time);
@@ -81,9 +89,11 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
     public static InstalledMod Fika(int id, string version) =>
         new(id, "fika." + id, "Fika part " + id, version, id, true, [], [], []);
 
-    public async Task<ManagerApp> SignedInAsync(bool settled = true)
+    public Task<ManagerApp> SignedInAsync(bool settled = true) => SignedInAsync(password, settled);
+
+    public async Task<ManagerApp> SignedInAsync(string secret, bool settled = true)
     {
-        var answer = await PostAsync("login", new { password });
+        var answer = await PostAsync("login", new { password = secret });
         Assert.Equal(HttpStatusCode.OK, answer.Code);
         Cookie = CookieOf(answer.Response);
         if (settled) await IdleAsync();
@@ -203,19 +213,31 @@ internal sealed class FakeSpt : IServerProcess
     public DateTimeOffset? RunningSince => State == ServerState.Running ? new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) : null;
     public bool ModsRejected { get; set; }
     public string? RejectionReason { get; set; }
+    public string? StartError { get; set; }
+    public bool Leftover { get; set; }
+
+    public bool TakeOverLeftover()
+    {
+        if (Leftover) State = ServerState.Failed;
+        return Leftover;
+    }
+
     public Action<FakeSpt>? OnStart { get; set; }
     public IReadOnlyList<string> Log { get; set; } = [];
 
     /// <summary>Makes the next stops wait until the result is completed.</summary>
     public TaskCompletionSource HoldStop() => _held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public Task StartAsync(CancellationToken ct)
+    /// <summary>Goes on before SPT is started, such as a long backup.</summary>
+    public Func<CancellationToken, Task>? BeforeStart { get; set; }
+
+    public async Task StartAsync(CancellationToken ct)
     {
+        if (BeforeStart is { } before) await before(ct);
         ct.ThrowIfCancellationRequested();
         _calls.Enqueue("start");
         OnStart?.Invoke(this);
         State = ServerState.Running;
-        return Task.CompletedTask;
     }
 
     public async Task StopAsync(CancellationToken ct)
@@ -226,7 +248,7 @@ internal sealed class FakeSpt : IServerProcess
         State = ServerState.Stopped;
     }
 
-    public Task<bool> WaitUntilHealthyAsync(TimeSpan limit, CancellationToken ct) => Task.FromResult(true);
+    public Task<bool> WaitUntilHealthyAsync(TimeSpan limit, CancellationToken ct) => Task.FromResult(State == ServerState.Running); // As the real one, also if it was never started.
 }
 
 /// <summary>A Forge in memory. Set <see cref="Down"/> to make every call fail.</summary>

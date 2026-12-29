@@ -9,13 +9,14 @@ using Version = SemanticVersioning.Version;
 
 namespace SaveOnClose;
 
+// The Forge compares the GUID and version with those on its page, and wants only letters and digits in the names.
 public sealed record ModMetadata : IModMetadata
 {
-    public string ModGuid { get; init; } = "com.madmanbeavis.sptservermanager.saveonclose";
-    public string Name { get; init; } = "SPT Server Manager - Save on close";
+    public string ModGuid { get; init; } = "com.madmanbeavis.sptservermanager";
+    public string Name { get; init; } = "SPTServerManager";
     public string Author { get; init; } = "MadManBeavis";
     public List<string>? Contributors { get; init; }
-    public Version Version { get; init; } = new("1.0.0");
+    public Version Version { get; init; } = new(Built.Version);
     public Range SptVersion { get; init; } = new(">=5.0.0-0 <5.1.0");
     public bool HasPrepatcher { get; init; }
     public List<string>? Incompatibilities { get; init; }

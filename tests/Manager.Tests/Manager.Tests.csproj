@@ -11,6 +11,7 @@
     <ProjectReference Include="..\..\src\Manager.Core\Manager.Core.csproj" />
     <ProjectReference Include="..\..\src\Manager.Web\Manager.Web.csproj" />
     <ProjectReference Include="..\..\tools\Versions\Versions.csproj" />
+    <ProjectReference Include="..\fake-spt\fake-spt.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

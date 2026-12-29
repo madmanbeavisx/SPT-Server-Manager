@@ -66,6 +66,14 @@ internal static class RequestRules
         }
     });
 
+    /// <summary>Sends pages that are not for now to the one that is. What is behind a # stays with the browser.</summary>
+    public static void UseOnly(this IApplicationBuilder app, string page, params string[] insteadOf) => app.Use((context, next) =>
+    {
+        if (!insteadOf.Contains(context.Request.Path.Value, StringComparer.OrdinalIgnoreCase)) return next(context);
+        context.Response.Redirect(page);
+        return Task.CompletedTask;
+    });
+
     /// <summary>The page's files. The browser asks each time whether they changed, so an update shows at once.</summary>
     public static void UsePage(this IApplicationBuilder app)
     {

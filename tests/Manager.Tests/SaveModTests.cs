@@ -24,6 +24,13 @@ public sealed class SaveModTests : IDisposable
 
     private void Apply() => new SaveMod(Source, Paths, _log.Add).Apply();
 
+    // The Forge only takes a download whose server mods are in this folder. In the image it is next to the program.
+    [Fact]
+    public void The_download_has_it_where_the_Forge_wants_server_mods()
+    {
+        Assert.Equal(Path.Combine(_temp, "SPT_Runtime", "user", "mods", SaveMod.Folder), new Manager.Web.StandaloneHome(_temp).SaveMod);
+    }
+
     [Fact]
     public void It_is_put_in_place()
     {

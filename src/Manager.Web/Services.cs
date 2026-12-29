@@ -3,6 +3,7 @@ using Manager.Core.Archives;
 using Manager.Core.Files;
 using Manager.Core.Forge;
 using Manager.Core.Host;
+using Manager.Core.Install;
 using Manager.Core.Mods;
 using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
@@ -42,6 +43,12 @@ internal static class Services
         services.AddSingleton<FileSides>();
         services.AddSingleton<IFikaSetup, FikaSetup>();
         services.AddSingleton<SptTrial>();
+        services.AddSingleton<StartupWork>();
+        services.AddSingleton<ProgramRestart>();
+        services.AddSingleton(s => SptUpdates.Source(Settings(s).DataDir));
+        services.AddSingleton(s => SptUpdates.Create(
+            s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<SptSource>(), s.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<SptUpdates>();
         services.AddSingleton<IVersionNews, VersionNews>();
         services.AddSingleton<IServerControl, ServerControl>();
         services.AddSingleton<IModChanges, ModChanges>();
@@ -57,13 +64,16 @@ internal static class Services
         services.AddSingleton<IUpdateChecker, UpdateChecker>();
         services.AddSingleton<IInstalledList, InstalledList>();
         services.AddSingleton<IModSearch, ModSearch>();
-        services.AddSingleton(s => new UsageReader(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(s => new UsageReader(
+            s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<TimeProvider>(), UsageSources.ForThisSystem(
+                Settings(s).Standalone is { } home ? OwnMemory.OfProcesses(new RunningSpt(home.Data).Find) : OwnMemory.OfContainer())));
         services.AddSingleton<IOnlinePlayers>(s => new FikaPlayers(s.GetRequiredService<ManagerPaths>()));
         services.AddSingleton<IReleases>(_ => new GitHubReleases(GitHubReleases.CreateClient(), GitHubReleases.Address));
         services.AddSingleton(s => new UpdaterMailbox(Settings(s).UpdaterDir, s.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IPanelUpdates, PanelUpdates>();
         services.AddSingleton<IStatusReader, StatusReader>();
         services.AddHostedService<StartupService>();
+        services.AddHostedService<ClosingSignals>();
     }
 
     private static void AddMods(IServiceCollection services)
@@ -93,7 +103,7 @@ internal static class Services
         [
             new ServerModArea(s.GetRequiredService<ManagerPaths>()),
             new ClientModArea(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<IModStore>(), s.GetRequiredService<IModsChanged>()),
-            new SptSettingsArea(Configs(s), s.GetRequiredService<ConfigOverlay>()),
+            new SptSettingsArea(Configs(s), s.GetRequiredService<IKeptSettings>()),
         ]));
         services.AddSingleton(s => new ModPlanner(
             s.GetRequiredService<IForgeClient>(), s.GetRequiredService<IModStore>(), Settings(s).SptVersion, Settings(s).FikaPin));
@@ -103,23 +113,35 @@ internal static class Services
     {
         services.AddSingleton<LogBuffer>();
         services.AddSingleton<IProcessLauncher, ProcessLauncher>();
+        services.AddSingleton(SptControl);
         services.AddSingleton<IHealthProbe>(_ => new SptHealthProbe());
         services.AddSingleton(s => new SptSettings(
             Configs(s), Settings(s).PristineConfigs, Settings(s).DataDir, Settings(s).BackendIp,
             s.GetRequiredService<LogBuffer>().AddFromManager));
-        services.AddSingleton(s => new ConfigOverlay(
+        services.AddSingleton<IKeptSettings>(s => Settings(s) is { Standalone: not null, OwnsSpt: false } ? new SettingsInPlace(Configs(s)) : new ConfigOverlay(
             Settings(s).PristineConfigs, Configs(s), Path.Combine(Settings(s).DataDir, "spt-settings.json"),
             s.GetRequiredService<LogBuffer>().AddFromManager));
         services.AddSingleton<IServerProcess>(s =>
         {
             var log = s.GetRequiredService<LogBuffer>();
-            var kept = s.GetRequiredService<ConfigOverlay>();
+            var kept = s.GetRequiredService<IKeptSettings>();
+            // In the container nothing else can have the port.
+            IServerSettings[] checks = Settings(s).Standalone is null ? [] : [new FreePort(SptAddress.Port)];
             // The kept settings first, then the ones the manager insists on.
             return new SptServerProcess(
-                s.GetRequiredService<IProcessLauncher>(), s.GetRequiredService<IHealthProbe>(), log,
-                s.GetRequiredService<TimeProvider>(), kept, s.GetRequiredService<SptSettings>(),
-                new SaveMod(Path.Combine(AppContext.BaseDirectory, "save-on-close"), s.GetRequiredService<ManagerPaths>(), log.AddFromManager));
+                s.GetRequiredService<ISptControl>(), s.GetRequiredService<IHealthProbe>(), log,
+                s.GetRequiredService<TimeProvider>(), [.. checks, kept, s.GetRequiredService<SptSettings>(),
+                    new SaveMod(Settings(s).Standalone?.SaveMod ?? Path.Combine(AppContext.BaseDirectory, "save-on-close"), s.GetRequiredService<ManagerPaths>(), log.AddFromManager)]);
         });
+    }
+
+    private static ISptControl SptControl(IServiceProvider services)
+    {
+        var log = services.GetRequiredService<LogBuffer>();
+        if (Settings(services).Standalone is not { } home)
+            return new DockerSptControl(services.GetRequiredService<IProcessLauncher>(), log, services.GetRequiredService<TimeProvider>());
+        var program = new SptProgram(Settings(services).SptDir, Directory.Exists(home.Dotnet) ? home.Dotnet : null);
+        return new RememberedSptControl(SptControls.ForThisSystem(program, OwnProgram.Current, log), new RunningSpt(home.Data));
     }
 
     private static ManagerSettings Settings(IServiceProvider services) => services.GetRequiredService<ManagerSettings>();

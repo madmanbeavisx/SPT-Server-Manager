@@ -5,13 +5,13 @@ using Manager.Core.Mods;
 
 namespace Manager.Core.Server;
 
-internal enum FileState { Missing, NotAFile, Broken, Read }
+public enum FileState { Missing, NotAFile, Broken, Read }
 
 /// <summary>
 /// Reading and writing JSON files in SPT's configs folder, which SPT's mods can write to: nothing is read or
 /// written through a link, and special files are never opened.
 /// </summary>
-internal static class ConfigFiles
+public static class ConfigFiles
 {
     private static readonly JsonDocumentOptions Lenient = new()
     {

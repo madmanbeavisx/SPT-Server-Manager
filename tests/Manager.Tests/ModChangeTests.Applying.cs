@@ -401,7 +401,7 @@ public sealed partial class ModChangeTests
         // The clock is asked during the backup. Real rights would not stop a test that runs as root.
         _time.Error = new UnauthorizedAccessException("Access to the path 'x' is denied.");
 
-        Assert.Equal("The backup could not be made: Access to the path 'x' is denied. Restarting the container repairs the rights. "
+        Assert.Equal("The backup could not be made: Access to the path 'x' is denied. With Docker, restarting the container repairs the rights. "
             + "No mods were changed. SPT is running again.", await Failure(ServerPlan()));
     }
 
@@ -423,7 +423,7 @@ public sealed partial class ModChangeTests
         else _pack.Error = new IOException("no pack");
         var settings = new Manager.Web.ManagerSettings
         {
-            Password = "x", SptDir = _paths.SptDir, DataDir = _paths.DataDir, PristineConfigs = _temp, SptVersion = Spt, TestedFika = "3.0.0",
+            Password = new Manager.Web.PlainPassword("x"), SptDir = _paths.SptDir, DataDir = _paths.DataDir, PristineConfigs = _temp, SptVersion = Spt, TestedSpt = "5.0.0", TestedFika = "3.0.0",
         };
         var fika = new Manager.Web.FikaSetup(_store, _planner, _runner, _server, settings);
 
@@ -891,6 +891,8 @@ public sealed partial class ModChangeTests
         public DateTimeOffset? RunningSince => null;
         public bool ModsRejected { get; set; }
         public string? RejectionReason { get; set; }
+        public string? StartError => null;
+        public bool TakeOverLeftover() => false;
         public IReadOnlyList<string> Log => [];
 
         public Task StartAsync(CancellationToken ct)

@@ -9,7 +9,7 @@ namespace Manager.Core.Server;
 /// from the image's originals are saved, so a new SPT version's other defaults still apply.
 /// </summary>
 public class ConfigOverlay(string pristineDir, string liveDir, string savedFile, Action<string>? log = null)
-    : IServerSettings
+    : IKeptSettings
 {
     /// <summary>
     /// One changed value: where it is, what kind of value the original had there, and what it is now or that
@@ -161,7 +161,9 @@ public class ConfigOverlay(string pristineDir, string liveDir, string savedFile,
     }
 
     /// <summary>The image's config files. SPT's web address settings are set by <see cref="SptSettings"/>.</summary>
-    public IEnumerable<string> Names() => Directory.EnumerateFiles(pristineDir, "*.json")
+    public IEnumerable<string> Names() => NamesIn(pristineDir);
+
+    internal static IEnumerable<string> NamesIn(string folder) => Directory.EnumerateFiles(folder, "*.json")
         .Select(file => Path.GetFileName(file))
         .Where(name => !name.Equals("http.json", StringComparison.OrdinalIgnoreCase))
         .Order(StringComparer.Ordinal);

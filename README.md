@@ -1,12 +1,21 @@
 # SPT Server Manager
 
-One Linux container with an SPT 5.0 server, [Fika](https://sp-mod.com/mod/2357/project-fika-server) to play together, and a web page to start and stop the server and install mods from the [Forge](https://sp-mod.com).
+An SPT 5.0 server with [Fika](https://sp-mod.com/mod/2357/project-fika-server) to play together, and a web page to start and stop the server and install mods from the [Forge](https://sp-mod.com).
+
+There are two ways to run it:
+
+| | [With Docker](#start) | [Without Docker](#without-docker) |
+|---|---|---|
+| For | Linux, or a Windows PC with Docker Desktop | Windows 10 and 11, Windows Server and Linux |
+| SPT | comes with it | downloaded by the setup, or a folder you have |
+| Server mods | cannot reach the manager's files | can reach them, see [SECURITY.md](SECURITY.md) |
+| Updates of the manager | two commands or a button | a new download |
 
 This is an unofficial project. It is not made or supported by the SPT, Fika or Forge teams, so please report problems with it here and not to them.
 
 ## Start
 
-You need 64-bit Linux on an Intel or AMD processor, with Docker and Docker Compose, about 5 GB of disk space and 2 GB of free memory. More mods need more. For a Windows PC, read [On Windows](#on-windows) first.
+This is the way with Docker. You need 64-bit Linux on an Intel or AMD processor, with Docker and Docker Compose, about 5 GB of disk space and 2 GB of free memory. More mods need more. For a Windows PC, read [On Windows](#on-windows) first.
 
 1. Make a folder, put [`compose.yaml`](compose.yaml) in it, and open a terminal there. Then open the file and change two values:
    - `MANAGER_PASSWORD`: a long password for the web page. Keep the quotes, and use only letters and digits. The container does not start with the example password.
@@ -41,9 +50,62 @@ volumes:
 
 There is then no `data` folder, so the parts of this page about it do not apply. `docker compose down -v` deletes these volumes, **with all profiles and mods**.
 
+## Without Docker
+
+You need 64-bit Windows 10, 11 or Server 2019 and later, or 64-bit Linux with glibc (Debian, Ubuntu, Fedora and the like), on an Intel or AMD processor. A new SPT server needs about 4 GB of disk space, and 2 GB of free memory. .NET comes with it.
+
+**Windows**
+
+1. Download `SPT-Server-Manager-…-win-x64.zip` from the [newest release](https://github.com/madmanbeavisx/SPT-Server-Manager/releases/latest) and extract it into a folder of its own, such as `C:\SPT-Server-Manager`. Not into "Program Files".
+2. Start `SPT-Server-Manager.exe`. Windows may warn about an unknown publisher: click **More info**, then **Run anyway**.
+3. When Windows asks about the network, allow private networks. Players cannot connect otherwise.
+
+**Linux**
+
+```bash
+mkdir -p ~/spt-server-manager
+tar -xzf SPT-Server-Manager-*-linux-x64.tar.gz -C ~/spt-server-manager
+cd ~/spt-server-manager && ./SPT-Server-Manager
+```
+
+Use an ordinary user, not root. .NET needs the libraries ICU and OpenSSL, which most systems have. If it says that one is missing, install it, for example with `sudo apt install libicu-dev libssl3`. If your system has a firewall, open TCP 6969 and 8080 for your own network.
+
+**Then, on both,** a page opens, or the window shows its address. It also works from another computer. Choose a password, the address players use, and one of these:
+
+- **Set up a new SPT server:** the manager downloads SPT from its team's own release page and checks it.
+- **Use an SPT folder I have:** it must be SPT 5.0. The page first shows what it will change. Your mods stay and are listed as "added by hand". Only Fika is managed by the manager from then on, and keeps its settings. The game itself is left alone.
+
+Keep the window open while people play. Closing it stops SPT, but Windows only waits about 5 seconds for that, so the **Stop** button or Ctrl+C is better.
+
+| In a terminal in its folder | |
+|---|---|
+| `SPT-Server-Manager autostart on` | Starts it with the computer from now on, without a window. Close the manager first. Needs administrator rights once. On Linux it needs systemd. |
+| `SPT-Server-Manager autostart off` | Undoes that. |
+| `SPT-Server-Manager reset-password` | Asks for a new password for the page. |
+
+In PowerShell and on Linux, put `.\` or `./` before it.
+
+**If it does not start with the computer,** `data/autostart-error.txt` says why on Windows, and `journalctl -u spt-server-manager` on Linux. When Windows shuts down, it gives a service about 5 seconds. That was enough for SPT in all our tests, but with many mods it is safer to click **Stop** first.
+
+**Where things are.** Other parts of this page name the folders of Docker:
+
+| With Docker | Without |
+|---|---|
+| `data/spt` | `spt/user`, or `user` in your own SPT folder |
+| `data/manager` | `data` |
+| `docker compose restart` | close the program and start it again |
+
+**To update the manager,** close it, extract the new download over its folder, and start it again. `data` and `spt` are not in the download, so they stay. If it starts with the computer: on Windows run `autostart off` first and `autostart on` afterwards. On Linux use `sudo systemctl stop spt-server-manager` and `start`.
+
+**To update SPT,** click the button on the **Versions** card, which appears when the manager comes with a newer one. All players need that version at the same time. The old SPT stays in `spt.old` until the next update. In an SPT folder of your own, you update SPT yourself.
+
+**To remove it,** run `autostart off` if you used it, close the manager and delete its folder. **That also deletes the profiles** of an SPT server that the manager set up. In an SPT folder of your own, also delete `user/mods/spt-server-manager`.
+
+**To move or back up everything,** close the manager and copy the whole folder. The address players use and an SPT folder elsewhere are in `data/settings.json`.
+
 ## Play
 
-Every player needs their own working SPT 5.0.0 on a Windows PC.
+Every player needs their own working SPT on a Windows PC, in the version that the page shows.
 
 1. On the page, click **Copy link** under "For your friends" and send the link to them. Anyone with the link can download the pack, so do not post it in public.
 2. They extract the zip into their SPT folder, the one with `EscapeFromTarkov.exe`.
@@ -244,6 +306,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 - `src/Manager.Core`: Forge client, archives, mod changes and undo, editing files, running SPT. `src/Manager.Web`: API and page. `docker/`: image and scripts. `src/SaveOnClose`: the server mod that saves profiles when SPT closes. It needs SPT's files, so only the image build builds it.
 - Unit tests: `dotnet test` (.NET 10). Some only run on Linux.
 - `versions.json` names the tested pair. A job on GitHub (`.github/workflows/versions.yml`) looks every day for a new SPT or Fika, tests small steps such as SPT 5.0.2 with the container tests, and publishes them as a new version. For big ones, such as SPT 5.1, it opens an issue. `dotnet run --project tools/Versions -- find` shows what it would do.
+- The downloads without Docker: `docker build -f docker/Dockerfile --target standalone -o artifacts/standalone .` makes both, on any system with Docker. `tests/standalone/smoke.mjs` tries one for real, and says at its top how. The version of .NET in them is set in `docker/Dockerfile` and is not renewed by itself.
 - Container tests with the real SPT, Fika and Forge, in containers of their own: `docker compose -f compose.yaml -f compose.build.yaml build`, then `node tests/container/smoke.mjs`.
 - To run your own build, use the same two files with `up -d --build`. The version of SPT is set in `docker/Dockerfile`.
 - Pushing a tag such as `v1.1.0` publishes the image.
@@ -253,6 +316,6 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 The code in this project is under the [MIT licence](LICENSE.md). It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress) and [YamlDotNet](https://github.com/aaubry/YamlDotNet), which are MIT too, and the page uses [GridStack](https://gridstackjs.com), also MIT.
 
-SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The image contains the SPT server as its team published it, so that licence applies to the image too. The manager downloads Fika from the Forge.
+SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The image contains the SPT server as its team published it, so that licence applies to the image too. The downloads without Docker contain Microsoft's [.NET](https://github.com/dotnet/dotnet) (MIT) but not SPT: the manager gets that from its team's release page. It downloads Fika from the Forge.
 
 Escape from Tarkov belongs to Battlestate Games. Players need their own copy of the game.

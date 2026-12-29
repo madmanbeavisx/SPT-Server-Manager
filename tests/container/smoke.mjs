@@ -14,7 +14,7 @@ import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const image = 'spt-server-manager:local';
+const image = process.env.SMOKE_IMAGE ?? 'spt-server-manager:local';
 const { spt: sptVersion, fika: fikaVersion } = JSON.parse(await readFile(join(import.meta.dirname, '../../versions.json'), 'utf8'));
 const prefix = `spt-manager-smoke-${randomBytes(4).toString('hex')}`;
 const password = randomBytes(18).toString('base64url');

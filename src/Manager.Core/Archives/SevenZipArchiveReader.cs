@@ -25,9 +25,9 @@ public sealed class SevenZipArchiveReader(long maxBytes = ModArchive.MaxBytes) :
         }
     }
 
-    public void Extract(string file, IReadOnlyDictionary<string, string> entryToTarget)
+    public void Extract(string file, IReadOnlyDictionary<string, string> entryToTarget, Action<int>? written = null)
     {
-        var budget = new ByteBudget(maxBytes);
+        var budget = new ByteBudget(maxBytes, written);
         using var archive = SevenZipArchive.OpenArchive(file);
         // Read in one pass: 7z files are often solid, where opening entries one by one starts over each time.
         using var reader = archive.ExtractAllEntries();

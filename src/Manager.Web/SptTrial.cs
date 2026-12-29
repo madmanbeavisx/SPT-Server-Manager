@@ -8,7 +8,7 @@ namespace Manager.Web;
 /// The first start with another version of SPT. Until SPT runs with its mods, the container counts as unhealthy, so
 /// that the updater goes back to the previous version. The page works all the same.
 /// </summary>
-internal sealed class SptTrial(ManagerPaths paths, ManagerSettings settings, IServerProcess server, BackupService backups)
+internal sealed class SptTrial(ManagerPaths paths, ManagerSettings settings, IServerProcess server, BackupService backups, SptUpdates update)
 {
     /// <summary>Of every version of the manager that did not write it down yet.</summary>
     private const string First = "5.0.0";
@@ -25,17 +25,24 @@ internal sealed class SptTrial(ManagerPaths paths, ManagerSettings settings, ISe
     private bool Works => server.State == ServerState.Running && !server.ModsRejected;
 
     /// <summary>Call before the web server listens, so that no health check comes first.</summary>
-    public void Begin() => _open = Last() is { } last && last != settings.SptVersion;
+    public void Begin() => _open = update.IsTrying || (Last() is { } last && last != settings.SptVersion);
 
     /// <summary>Copies the profiles and mods while SPT does not run yet.</summary>
-    public void BackUp(CancellationToken ct) => _backup = backups.Create(ct);
+    public void BackUp(CancellationToken ct)
+    {
+        if (update.IsTrying && !update.NeedsBackup) return; // The new SPT may have written to the profiles since.
+        _backup = backups.Create(ct);
+        update.RememberBackup(_backup);
+    }
 
     /// <summary>Waits until it is known whether SPT runs. Returns what to say if it does not.</summary>
     public async Task<string?> EndAsync(CancellationToken ct)
     {
         try
         {
-            if (_open && !(await server.WaitUntilHealthyAsync(Limit, ct) && Works))
+            var runs = !_open || (await server.WaitUntilHealthyAsync(Limit, ct) && Works);
+            if (!runs) ct.ThrowIfCancellationRequested(); // Closing the manager says nothing about SPT.
+            if (!runs)
                 return $"SPT {settings.SptVersion} does not run properly with these mods. See the log."
                     + (_backup is null ? "" : $" The profiles and mods from before are in {_backup}.");
             File.WriteAllText(paths.LastSpt, settings.SptVersion);

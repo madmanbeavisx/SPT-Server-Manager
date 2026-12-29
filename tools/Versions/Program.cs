@@ -28,7 +28,7 @@ internal static class Tool // Not "Program", which the tests know as the manager
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SPT-Server-Manager");
         var forge = new ForgeClient(ForgeClient.CreateHandler(), TimeProvider.System, Path.GetTempPath());
         var now = repository.Pair;
-        var news = await new PairFinder(new ContainerRegistry(http), forge).FindAsync(now, default);
+        var news = await new PairFinder(new ContainerRegistry(http), new SptReleases(http), forge).FindAsync(now, default);
 
         Console.WriteLine($"Now: SPT {now.Spt} with Fika {now.Fika}.");
         Console.WriteLine(news.Next is { } next ? $"Next: SPT {next.Spt} with Fika {next.Fika}." : "There is no newer pair.");

@@ -9,5 +9,6 @@ public interface IArchiveReader
     IReadOnlyList<ArchiveEntry> List(string file);
 
     /// <summary>Writes the named entries to the given files. It does not check the target paths.</summary>
-    void Extract(string file, IReadOnlyDictionary<string, string> entryToTarget);
+    /// <param name="written">Called with the number of bytes after every part. It may throw to stop.</param>
+    void Extract(string file, IReadOnlyDictionary<string, string> entryToTarget, Action<int>? written = null);
 }

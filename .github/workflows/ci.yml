@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -24,3 +28,34 @@ jobs:
       - uses: actions/checkout@v7
       # Only checks that it builds. release.yml publishes it.
       - run: docker compose -f compose.yaml -f compose.build.yaml build
+
+  downloads:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh tools/standalone/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: downloads
+          path: artifacts
+          retention-days: 7
+
+  # Sets up a real SPT from the finished download.
+  standalone:
+    needs: downloads
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, file: linux-x64.tar.gz }
+          - { os: windows-latest, file: win-x64.zip }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: downloads
+          path: artifacts
+      - shell: bash
+        run: node tests/standalone/smoke.mjs artifacts/standalone/*-${{ matrix.file }} artifacts/smoke-mods/late.dll

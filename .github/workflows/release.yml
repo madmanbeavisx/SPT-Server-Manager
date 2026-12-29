@@ -28,6 +28,10 @@ jobs:
           grep -q "<Version>${GITHUB_REF_NAME#v}</Version>" src/Manager.Web/Manager.Web.csproj
       - run: dotnet test
       - run: docker compose -f compose.yaml -f compose.build.yaml build
+      - name: Build and try the downloads without Docker
+        run: |
+          sh tools/standalone/build.sh
+          node tests/standalone/smoke.mjs artifacts/standalone/*-linux-x64.tar.gz artifacts/smoke-mods/late.dll
       - name: Publish
         env:
           TOKEN: ${{ github.token }}
@@ -49,4 +53,4 @@ jobs:
             cat .github/release-notes.md
           } >"$RUNNER_TEMP/notes.md"
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "SPT Server Manager $version" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "SPT Server Manager $version" --notes-file "$RUNNER_TEMP/notes.md" artifacts/standalone/*

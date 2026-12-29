@@ -17,7 +17,7 @@ internal sealed class RefusedException(int statusCode, string message) : Excepti
 /// <summary>Turns errors into text for the user, which never tells where files are on the server.</summary>
 internal sealed class UserText(ManagerSettings settings)
 {
-    public const string Unexpected = "Something went wrong. See the container's log.";
+    public const string Unexpected = "Something went wrong. See the manager's log.";
 
     /// <summary>The status code and the text. Unexpected errors say nothing about themselves.</summary>
     public (int StatusCode, string Text) Describe(Exception error) => error switch

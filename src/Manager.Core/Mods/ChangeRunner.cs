@@ -232,7 +232,7 @@ public class ChangeRunner(
         {
             await StartAfterFailureAsync(spt, ct);
             // SPT's mods can make files that the manager may not read. The container's start repairs that.
-            var repair = e is UnauthorizedAccessException ? " Restarting the container repairs the rights." : "";
+            var repair = e is UnauthorizedAccessException ? " With Docker, restarting the container repairs the rights." : "";
             throw new ChangeFailedException($"The backup could not be made: {Sentence(e.Message)}{repair}", e);
         }
     }

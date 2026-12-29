@@ -1,5 +1,10 @@
 {
   "spt": "5.0.1",
   "sptImage": "sha256:9edec63d11e32f6ccdc594f752294858421601b81636d87c3c54f349f6b17d4a",
-  "fika": "3.0.0"
+  "fika": "3.0.0",
+  "sptFile": {
+    "url": "https://github.com/SP-Tushonka/build/releases/download/5.0.1/SPT-5.0.1-48982-e29211c.7z",
+    "size": 721930776,
+    "sha256": "efaa9396730239e1f404ad34d813f810b3a792846f76b131a8416feae10bf5f3"
+  }
 }

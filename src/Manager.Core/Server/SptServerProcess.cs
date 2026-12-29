@@ -1,15 +1,13 @@
 namespace Manager.Core.Server;
 
 /// <summary>
-/// Runs SPT through the root-owned helper <c>spt-ctl</c> and follows its state (State). Starts and stops are
+/// Runs SPT and follows its state (State). Starts and stops are
 /// done one at a time. Each run has one watcher, which alone handles its end.
 /// </summary>
 public sealed class SptServerProcess(
-    IProcessLauncher launcher, IHealthProbe health, LogBuffer log, TimeProvider time,
+    ISptControl control, IHealthProbe health, LogBuffer log, TimeProvider time,
     params IServerSettings[] settings) : IServerProcess
 {
-    private const string Helper = "/usr/local/bin/spt-ctl";
-
     private static readonly TimeSpan HealthEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan StopLimit = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan KillLimit = TimeSpan.FromSeconds(10);
@@ -20,6 +18,7 @@ public sealed class SptServerProcess(
     private ServerState _state = ServerState.Stopped;
     private DateTimeOffset? _runningSince;
     private Run? _run;
+    private volatile string? _startError;
 
     public ServerState State
     {
@@ -41,7 +40,19 @@ public sealed class SptServerProcess(
         get { lock (_lock) return _state is ServerState.Starting or ServerState.Running ? _run?.ModCheck.Reason : null; }
     }
 
+    public string? StartError => _startError;
+
     public IReadOnlyList<string> Log => log.Lines;
+
+    public bool TakeOverLeftover()
+    {
+        if (control.FindLeftover() is not { } process) return false;
+        var run = new Run(process);
+        lock (_lock) (_run, _state) = (run, ServerState.Failed);
+        log.AddFromManager("SPT is still running from before.");
+        _ = WatchAsync(run);
+        return true;
+    }
 
     public async Task StartAsync(CancellationToken ct)
     {
@@ -59,17 +70,18 @@ public sealed class SptServerProcess(
             }
 
             ILaunchedProcess process;
+            _startError = null;
             try
             {
                 foreach (var setting in settings) setting.Apply();
                 SetState(ServerState.Starting);
                 log.AddFromManager("Starting SPT.");
-                process = launcher.Start("sudo", Helper, "start");
+                process = control.Start();
             }
             catch (Exception e)
             {
                 SetState(ServerState.Failed);
-                log.AddFromManager($"SPT could not be started: {e.Message}");
+                log.AddFromManager(_startError = $"SPT could not be started: {e.Message}");
                 return;
             }
 
@@ -119,30 +131,30 @@ public sealed class SptServerProcess(
 
     /// <summary>
     /// Asks SPT to stop and, one time limit later, kills it. The limit runs from the request, however long the
-    /// helper takes. Returns false if SPT is still there.
+    /// asking takes. Returns false if SPT is still there.
     /// </summary>
     private async Task<bool> EndProcessAsync(ILaunchedProcess spt)
     {
         using var endStop = new CancellationTokenSource();
-        var stop = CallHelperAsync("stop", endStop.Token);
-        var ended = await EndsWithinAsync(spt.Exited, StopLimit);
+        var stop = control.AskToStopAsync(endStop.Token);
+        var ended = await spt.Exited.EndsWithinAsync(StopLimit, time);
         if (!ended)
         {
             await endStop.CancelAsync();
             log.AddFromManager("SPT did not stop in time. Ending it.");
             using var endKill = new CancellationTokenSource();
-            var kill = CallHelperAsync("kill", endKill.Token);
-            ended = await EndsWithinAsync(spt.Exited, KillLimit);
-            await FinishHelperAsync(kill, endKill, ended);
+            var kill = control.KillAsync(endKill.Token);
+            ended = await spt.Exited.EndsWithinAsync(KillLimit, time);
+            await FinishAsync(kill, endKill, ended);
         }
-        await FinishHelperAsync(stop, endStop, ended);
+        await FinishAsync(stop, endStop, ended);
         return ended;
     }
 
-    /// <summary>A helper that did its job gets a moment to return. Then it is ended.</summary>
-    private async Task FinishHelperAsync(Task call, CancellationTokenSource end, bool itsJobIsDone)
+    /// <summary>A call that did its job gets a moment to return. Then it is ended.</summary>
+    private async Task FinishAsync(Task call, CancellationTokenSource end, bool itsJobIsDone)
     {
-        if (itsJobIsDone) await EndsWithinAsync(call, OutputLimit);
+        if (itsJobIsDone) await call.EndsWithinAsync(OutputLimit, time);
         await end.CancelAsync();
         await call;
     }
@@ -201,7 +213,7 @@ public sealed class SptServerProcess(
             log.AddFromManager($"The health check failed: {e.Message}");
         }
         // Something SPT started may keep the output open, so this does not wait for ever.
-        await EndsWithinAsync(output, OutputLimit);
+        await output.EndsWithinAsync(OutputLimit, time);
 
         bool asked;
         lock (_lock) asked = run.StopRequested;
@@ -261,36 +273,6 @@ public sealed class SptServerProcess(
         }
     }
 
-    /// <summary>
-    /// A short helper call, ended when <paramref name="giveUp"/> is cancelled. A failure is only logged:
-    /// whether SPT ended is what counts.
-    /// </summary>
-    private async Task CallHelperAsync(string verb, CancellationToken giveUp)
-    {
-        try
-        {
-            var process = launcher.Start("sudo", Helper, verb);
-            var output = ReadOutputAsync(process, line => log.AddFromManager($"spt-ctl {verb}: {line}"));
-            int code;
-            try
-            {
-                code = await process.Exited.WaitAsync(giveUp);
-            }
-            catch (OperationCanceledException)
-            {
-                process.Kill();
-                log.AddFromManager($"spt-ctl {verb} did not return.");
-                return;
-            }
-            await EndsWithinAsync(output, OutputLimit);
-            if (code != 0) log.AddFromManager($"spt-ctl {verb} failed with exit code {code}.");
-        }
-        catch (Exception e)
-        {
-            log.AddFromManager($"spt-ctl {verb} failed: {e.Message}");
-        }
-    }
-
     private async Task ReadOutputAsync(ILaunchedProcess process, Action<string> line)
     {
         try
@@ -300,23 +282,6 @@ public sealed class SptServerProcess(
         catch (Exception e)
         {
             log.AddFromManager($"Output could not be read: {e.Message}");
-        }
-    }
-
-    private async Task<bool> EndsWithinAsync(Task task, TimeSpan limit)
-    {
-        try
-        {
-            await task.WaitAsync(limit, time);
-            return true;
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-        catch (Exception)
-        {
-            return true; // Ended with an error, which its own reader reports.
         }
     }
 

@@ -35,6 +35,15 @@ public sealed partial class ApiTests : IAsyncDisposable
         new(id, "guid." + id, name, version, id * 10, false, [],
             server == "" ? [] : [new InstalledFile(server, "hash")], client == "" ? [] : [new InstalledFile(client, "hash")]);
 
+    [Fact]
+    public async Task The_setup_page_leads_to_the_panel_once_that_is_there()
+    {
+        using var client = App().CreateClient(new() { AllowAutoRedirect = false });
+        using var answer = await client.GetAsync("/setup.html");
+        Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
+        Assert.Equal("/", answer.Headers.Location!.ToString());
+    }
+
     // ---- Startup settings ----
 
     [Theory]
@@ -379,7 +388,7 @@ public sealed partial class ApiTests : IAsyncDisposable
         var answer = await app.GetAsync("search?q=x");
 
         Assert.Equal(HttpStatusCode.InternalServerError, answer.Code);
-        Assert.Equal("Something went wrong. See the container's log.", answer.Message);
+        Assert.Equal("Something went wrong. See the manager's log.", answer.Message);
         Assert.Contains(app.Logs.Lines, l => l.Contains("internal detail"));
     }
 
@@ -426,7 +435,7 @@ public sealed partial class ApiTests : IAsyncDisposable
 
         Assert.Equal(HttpStatusCode.InternalServerError, answer.Code);
         // Whoever asks is not signed in, so this says nothing about the server.
-        Assert.Equal("Something went wrong. See the container's log.", await answer.Response.Content.ReadAsStringAsync());
+        Assert.Equal("Something went wrong. See the manager's log.", await answer.Response.Content.ReadAsStringAsync());
         Assert.Equal("text/plain", answer.Response.Content.Headers.ContentType?.MediaType);
         Assert.Equal("nosniff", answer.Response.Headers.GetValues("X-Content-Type-Options").Single());
         Assert.NotEmpty(answer.Response.Headers.GetValues("Content-Security-Policy"));

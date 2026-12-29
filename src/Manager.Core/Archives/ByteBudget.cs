@@ -1,7 +1,7 @@
 namespace Manager.Core.Archives;
 
 /// <summary>Counts the bytes really written, because an archive can lie about its sizes.</summary>
-internal sealed class ByteBudget(long left)
+internal sealed class ByteBudget(long left, Action<int>? written = null)
 {
     public void Write(Stream from, string target)
     {
@@ -14,6 +14,7 @@ internal sealed class ByteBudget(long left)
             if (read > left) throw new ModRefusedException(ModArchive.TooLarge);
             left -= read;
             to.Write(buffer, 0, read);
+            written?.Invoke(read);
         }
     }
 }

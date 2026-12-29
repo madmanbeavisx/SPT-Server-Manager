@@ -54,9 +54,53 @@ public sealed class ServerTests : IDisposable
     private string Saved => Path.Combine(Data, "spt-settings.json");
 
     private SptServerProcess Server(IHealthProbe? health = null) =>
-        new(_launcher, health ?? _health, _log, _time, _settings);
+        new(new DockerSptControl(_launcher, _log, _time), health ?? _health, _log, _time, _settings);
 
     // ---- SPT process ----
+
+    [Fact]
+    public async Task SPT_that_is_left_from_before_is_taken_over_and_can_be_stopped()
+    {
+        var control = new LeftoverControl();
+        var server = new SptServerProcess(control, _health, _log, _time, _settings);
+
+        Assert.True(server.TakeOverLeftover());
+        Assert.Equal(ServerState.Failed, server.State);
+        await server.StartAsync(_ct);
+        Assert.Equal(0, control.Starts);
+
+        await Soon(server.StopAsync(_ct));
+        Assert.Equal(ServerState.Stopped, server.State);
+        Assert.False(server.TakeOverLeftover());
+        await server.StartAsync(_ct);
+        Assert.Equal(1, control.Starts);
+    }
+
+    [Fact]
+    public async Task What_keeps_SPT_from_starting_is_told()
+    {
+        _settings.ApplyError = new IOException("Port 6969 is in use by another program.");
+        var server = Server();
+
+        await server.StartAsync(_ct);
+        Assert.Contains("Port 6969 is in use", server.StartError);
+
+        _settings.ApplyError = null;
+        await server.StartAsync(_ct);
+        Assert.Null(server.StartError);
+    }
+
+    [Fact]
+    public void A_port_in_use_is_refused()
+    {
+        using var other = new TcpListener(IPAddress.Loopback, 0);
+        other.Start();
+        var port = ((IPEndPoint)other.LocalEndpoint).Port;
+
+        Assert.Contains($"Port {port} is in use", Assert.Throws<IOException>(new FreePort(port).Apply).Message);
+        other.Stop();
+        new FreePort(port).Apply();
+    }
 
     [Fact]
     public async Task Start_becomes_running_when_health_answers()
@@ -1007,6 +1051,7 @@ public sealed class ServerTests : IDisposable
         private Action<string> _line = _ => { };
 
         public Task<int> Exited => _exit.Task;
+        public int Id => 1;
         public bool Killed { get; private set; }
 
         public void Kill()
@@ -1069,6 +1114,29 @@ public sealed class ServerTests : IDisposable
             }
             return process;
         }
+    }
+
+    private sealed class LeftoverControl : ISptControl
+    {
+        private FakeProcess? _leftover = new();
+        public int Starts { get; private set; }
+
+        public ILaunchedProcess Start()
+        {
+            Starts++;
+            return new FakeProcess();
+        }
+
+        public ILaunchedProcess? FindLeftover() => _leftover;
+
+        public Task AskToStopAsync(CancellationToken giveUp)
+        {
+            _leftover?.Exit(0);
+            _leftover = null;
+            return Task.CompletedTask;
+        }
+
+        public Task KillAsync(CancellationToken giveUp) => Task.CompletedTask;
     }
 
     private sealed class FakeHealth : IHealthProbe

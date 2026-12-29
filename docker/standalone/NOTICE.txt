@@ -1,0 +1,15 @@
+This download contains:
+
+SPT Server Manager, https://github.com/madmanbeavisx/SPT-Server-Manager
+  Under the MIT licence, see LICENSE.md next to this file. It uses SharpCompress and YamlDotNet, also MIT.
+  Its page uses GridStack, https://gridstackjs.com, also MIT. See gridstack-LICENSE.txt in app/wwwroot/lib.
+
+.NET and ASP.NET Core by Microsoft, https://dotnet.microsoft.com, unchanged, in the folder "dotnet"
+  Under the MIT licence. See LICENSE.txt and ThirdPartyNotices.txt in that folder.
+
+SPT and Fika are not in here. If you choose to set up a new server, the manager downloads SPT from its team's own
+release page, and Fika from the Forge. Both are under CC BY-NC-SA 4.0,
+https://creativecommons.org/licenses/by-nc-sa/4.0/. Commercial use is not allowed.
+
+This is an unofficial project. It is not made or supported by the SPT, Fika or Forge teams. Escape from Tarkov belongs
+to Battlestate Games.

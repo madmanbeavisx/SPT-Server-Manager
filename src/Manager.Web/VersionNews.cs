@@ -4,17 +4,19 @@ using Manager.Core.Mods;
 namespace Manager.Web;
 
 /// <param name="Newest">A newer SPT than this one, or null.</param>
-/// <param name="Next">The newer version of the panel, if it brings other versions than these.</param>
+/// <param name="TestedSpt">Newer than <paramref name="Spt"/> until the user updates SPT.</param>
+/// <param name="Next">What an update of SPT or of the panel brings, if it brings other versions than these.</param>
 /// <param name="Error">Why something is not known.</param>
 internal sealed record Versions(
-    string Spt, string? Newest, string? Url, string? Fika, string TestedFika, string? FikaPin, NextVersions? Next, string? Error);
+    string Spt, string? Newest, string? Url, string? Fika, string TestedSpt, string TestedFika, string? FikaPin, NextVersions? Next, string? Error);
 
+/// <param name="Panel">The newer panel that brings them, or null if this one does.</param>
 /// <param name="Unsupported">Installed mods that have no version for this SPT.</param>
 /// <param name="NeedUpdate">Those that have one, but not the installed one.</param>
 /// <param name="Unknown">Those the Forge does not know.</param>
 /// <param name="PinFits">Whether the Fika that the user holds supports this SPT.</param>
 internal sealed record NextVersions(
-    string Panel, string Spt, string Fika, IReadOnlyList<string> Unsupported, IReadOnlyList<string> NeedUpdate,
+    string? Panel, string Spt, string Fika, IReadOnlyList<string> Unsupported, IReadOnlyList<string> NeedUpdate,
     IReadOnlyList<string> Unknown, bool PinFits);
 
 internal interface IVersionNews
@@ -28,10 +30,12 @@ internal sealed class VersionNews(
 {
     public async Task<Versions> ReadAsync(CancellationToken ct)
     {
-        var next = (await panel.GetAsync()) is { Newest: { } version, Pair: { } pair } 
+        // The user can do the update of SPT first, and right here.
+        var next = settings.NewerSpt is { } spt ? new NextVersions(null, spt, settings.TestedFika, [], [], [], true)
+            : (await panel.GetAsync()) is { Newest: { } version, Pair: { } pair } 
                 && (pair.Spt != settings.SptVersion || pair.Fika != settings.TestedFika)
             ? new NextVersions(version, pair.Spt, pair.Fika, [], [], [], true) : null;
-        var versions = new Versions(settings.SptVersion, null, null, fika.InstalledVersion(), settings.TestedFika, settings.FikaPin, next, null);
+        var versions = new Versions(settings.SptVersion, null, null, fika.InstalledVersion(), settings.TestedSpt, settings.TestedFika, settings.FikaPin, next, null);
         try
         {
             return await ForgeLimit.RunAsync(ForgeLimit.Usual, time, ct, async limited =>

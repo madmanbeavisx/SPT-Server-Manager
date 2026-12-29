@@ -20,7 +20,7 @@ internal static class Auth
     /// <summary>One admin, who signs in with one password and gets a cookie.</summary>
     public static void AddSignIn(this IServiceCollection services)
     {
-        services.AddSingleton<AdminPassword>();
+        services.AddSingleton(s => s.GetRequiredService<ManagerSettings>().Password);
         services.AddSingleton<LoginGuard>();
         services.AddSingleton<EndedSessions>();
         services.AddDataProtection();
@@ -38,7 +38,7 @@ internal static class Auth
             options.Events.OnValidatePrincipal = context =>
             {
                 var services = context.HttpContext.RequestServices;
-                if (context.Principal?.FindFirstValue(PasswordMark) != services.GetRequiredService<AdminPassword>().Mark
+                if (context.Principal?.FindFirstValue(PasswordMark) != services.GetRequiredService<IAdminPassword>().Mark
                     || context.Principal.FindFirstValue(Session) is not { } session
                     || services.GetRequiredService<EndedSessions>().Contains(session, context.Properties.IssuedUtc))
                     context.RejectPrincipal();
@@ -49,7 +49,7 @@ internal static class Auth
 
     public static Task SignInAdminAsync(this HttpContext context)
     {
-        var mark = context.RequestServices.GetRequiredService<AdminPassword>().Mark;
+        var mark = context.RequestServices.GetRequiredService<IAdminPassword>().Mark;
         var identity = new ClaimsIdentity(
             [new Claim(Session, Guid.NewGuid().ToString("N")), new Claim(PasswordMark, mark)],
             CookieAuthenticationDefaults.AuthenticationScheme);
@@ -65,26 +65,10 @@ internal static class Auth
     }
 }
 
-internal sealed class AdminPassword(ManagerSettings settings)
-{
-    private readonly byte[] _hash = Hash(settings.Password);
-
-    /// <summary>
-    /// Put in every cookie, so that a new password ends all sessions. Slow to make, so that it does not help to
-    /// guess the password.
-    /// </summary>
-    public string Mark { get; } = Convert.ToBase64String(Rfc2898DeriveBytes.Pbkdf2(
-        settings.Password, "spt-server-manager session"u8, 200_000, HashAlgorithmName.SHA256, 32));
-
-    public bool Is(string? attempt) => CryptographicOperations.FixedTimeEquals(_hash, Hash(attempt ?? ""));
-
-    private static byte[] Hash(string text) => SHA256.HashData(Encoding.UTF8.GetBytes(text));
-}
-
 internal enum LoginResult { Right, Wrong, Blocked }
 
 /// <summary>Checks the password, and blocks an address for a minute after five wrong ones.</summary>
-internal sealed class LoginGuard(AdminPassword password, TimeProvider time)
+internal sealed class LoginGuard(IAdminPassword password, TimeProvider time)
 {
     private const int MostWrong = 5, MostAddresses = 1000;
     public static readonly TimeSpan Block = TimeSpan.FromMinutes(1);

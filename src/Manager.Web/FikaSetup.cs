@@ -50,7 +50,8 @@ internal sealed class FikaSetup(
     }
 
     // Never down: the user may have taken a newer one, and an older one may not read what that wrote.
-    public bool IsBehind => InstalledVersion() is { } version && ModVersionOrder.Instance.Compare(version, settings.FikaVersion) < 0;
+    // And not before SPT, because the newer Fika may be for the newer SPT only.
+    public bool IsBehind => settings.NewerSpt is null && InstalledVersion() is { } version && ModVersionOrder.Instance.Compare(version, settings.FikaVersion) < 0;
 
     public async Task MatchAndStartAsync(CancellationToken ct)
     {

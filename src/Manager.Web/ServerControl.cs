@@ -11,9 +11,20 @@ internal interface IServerControl
     Task RestartAsync();
 }
 
-internal sealed class ServerControl(OperationGate gate, IServerProcess server, IFikaSetup fika, StartGuard guard) : IServerControl
+internal sealed class ServerControl(OperationGate gate, IServerProcess server, IFikaSetup fika, StartGuard guard, StartupWork startup) : IServerControl
 {
-    public Task StartAsync() => gate.Begin(Operation.Button(), CheckStart, server.StartAsync);
+    public Task StartAsync()
+    {
+        if (!guard.Leftover) return gate.Begin(Operation.Button(), CheckStart, server.StartAsync);
+        // What the start of the manager left undone. The page shows its steps, so nobody waits for it here.
+        _ = startup.Begin(() =>
+        {
+            if (server.State != ServerState.Stopped) throw RefusedException.Conflict(StartGuard.LeftoverText);
+            guard.Leftover = false;
+            gate.LastError = null;
+        });
+        return Task.CompletedTask;
+    }
 
     // Always allowed, because SPT may be what is wrong.
     public Task StopAsync() => gate.Begin(Operation.Button(), () => { }, StopAsync);
@@ -42,11 +53,19 @@ internal sealed class ServerControl(OperationGate gate, IServerProcess server, I
 /// <summary>Knows when the mods may be half changed, so that nothing may be started or changed.</summary>
 internal sealed class StartGuard(ChangeRunner runner)
 {
+    public const string LeftoverText = "SPT is still running from before the manager was started. Click Stop, then Start.";
+
+    private volatile bool _leftover;
+
+    /// <summary>Whether SPT ran already when the manager was started, and what comes before a start is still to be done.</summary>
+    public bool Leftover { get => _leftover; set => _leftover = value; }
+
     public bool UndoIsUnfinished => runner.UndoUnfinished;
 
     public void RefuseWhileUndoIsUnfinished()
     {
+        if (Leftover) throw RefusedException.Conflict(LeftoverText);
         if (UndoIsUnfinished)
-            throw RefusedException.Conflict("The last undo is not finished. Restart the container to try it again.");
+            throw RefusedException.Conflict("The last undo is not finished. Restart the manager to try it again.");
     }
 }

@@ -227,7 +227,7 @@ public sealed class ArchiveTests : IDisposable
     {
         public bool CanRead(ReadOnlySpan<byte> header) => true;
         public IReadOnlyList<ArchiveEntry> List(string file) => entries;
-        public void Extract(string file, IReadOnlyDictionary<string, string> entryToTarget) =>
+        public void Extract(string file, IReadOnlyDictionary<string, string> entryToTarget, Action<int>? written = null) =>
             throw new NotSupportedException();
     }
 }

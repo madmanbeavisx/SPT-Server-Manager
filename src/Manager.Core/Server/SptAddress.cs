@@ -3,7 +3,7 @@ using System.Net.Security;
 namespace Manager.Core.Server;
 
 /// <summary>Where SPT answers on this machine.</summary>
-internal static class SptAddress
+public static class SptAddress
 {
     public const int Port = 6969;
 

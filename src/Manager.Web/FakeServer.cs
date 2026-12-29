@@ -31,6 +31,10 @@ internal sealed class FakeServer(TimeProvider time, LogBuffer log) : IServerProc
 
     public string? RejectionReason => null;
 
+    public string? StartError => null;
+
+    public bool TakeOverLeftover() => false;
+
     public IReadOnlyList<string> Log => log.Lines;
 
     public Task StartAsync(CancellationToken ct)

@@ -21,7 +21,7 @@ public sealed record PairNews(TestedPair? Next, string? Waiting, IReadOnlyList<s
 /// Finds the next pair of SPT and Fika. Small steps only: SPT keeps its first two numbers, and Fika its first. A new
 /// SPT waits until there is a Fika for it.
 /// </summary>
-public sealed class PairFinder(ISptImages images, IForgeClient forge)
+public sealed class PairFinder(ISptImages images, ISptFiles files, IForgeClient forge)
 {
     private static readonly IComparer<string> Order = ModVersionOrder.Instance;
 
@@ -36,9 +36,9 @@ public sealed class PairFinder(ISptImages images, IForgeClient forge)
         string? waiting = null;
         foreach (var spt in newer.Where(v => SameStart(v, now.Spt, 2)))
         {
-            if (await FikaForAsync(spt, now.Fika, big, ct) is { } fika)
-                return new PairNews(new TestedPair(spt, await images.DigestAsync(spt, ct), fika), waiting, big);
-            waiting ??= $"SPT {spt} waits for a Fika that supports it.";
+            if (await FikaForAsync(spt, now.Fika, big, ct) is not { } fika) waiting ??= $"SPT {spt} waits for a Fika that supports it.";
+            else if (await files.FileAsync(spt, ct) is not { } file) waiting ??= $"SPT {spt} waits for its download.";
+            else return new PairNews(new TestedPair(spt, await images.DigestAsync(spt, ct), fika, file), waiting, big);
         }
         return await FikaForAsync(now.Spt, now.Fika, big, ct) is { } newFika && Order.Compare(newFika, now.Fika) > 0
             ? new PairNews(now with { Fika = newFika }, waiting, big)

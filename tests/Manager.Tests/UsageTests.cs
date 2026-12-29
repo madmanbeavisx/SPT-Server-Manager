@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Manager.Core;
 using Manager.Core.Host;
 
@@ -18,7 +19,8 @@ public sealed class UsageTests : IDisposable
     }
 
     private UsageReader Reader() => new(
-        new ManagerPaths(Path.Combine(_temp, "spt"), Path.Combine(_temp, "data")), _time, Path.Combine(_temp, "proc"), Path.Combine(_temp, "cgroup"));
+        new ManagerPaths(Path.Combine(_temp, "spt"), Path.Combine(_temp, "data")), _time,
+        new LinuxUsage(OwnMemory.OfContainer(Path.Combine(_temp, "cgroup")), Path.Combine(_temp, "proc")));
 
     [Fact]
     public void Cpu_is_what_happened_between_two_looks()
@@ -56,6 +58,31 @@ public sealed class UsageTests : IDisposable
         var usage = reader.Read();
         Assert.Equal((8, 2), (usage.SptSize, usage.BackupsSize));
         Assert.True(usage.Disk > 0 && usage.Disk <= usage.DiskTotal);
+    }
+
+    [Fact]
+    public async Task This_computer_gives_believable_numbers()
+    {
+        var reader = new UsageReader(new ManagerPaths(Path.Combine(_temp, "spt"), Path.Combine(_temp, "data")), TimeProvider.System,
+            UsageSources.ForThisSystem(OwnMemory.OfProcesses(() => null)));
+        reader.Read();
+        await Task.Delay(1100);
+
+        var usage = reader.Read();
+
+        Assert.InRange(usage.Cpu!.Value, 0, 1);
+        Assert.Equal(Environment.ProcessorCount, usage.Cores);
+        Assert.InRange(usage.MemoryTotal!.Value, 1L << 29, 1L << 46);
+        Assert.InRange(usage.Memory!.Value, 1L << 26, usage.MemoryTotal.Value);
+        Assert.InRange(usage.OwnMemory!.Value, 1L << 22, usage.Memory.Value);
+    }
+
+    [Fact]
+    public void Own_memory_includes_SPT()
+    {
+        using var other = Process.GetCurrentProcess();
+        var (alone, both) = (OwnMemory.OfProcesses(() => null)(), OwnMemory.OfProcesses(() => Process.GetProcessById(other.Id))());
+        Assert.InRange((double)both!.Value / alone!.Value, 1.5, 2.5);
     }
 
     [Fact]

@@ -16,6 +16,15 @@ public interface IServerProcess
     /// <summary>What SPT said about the mods it did not accept, or null. Kept apart from <see cref="Log"/>, which only has the last lines.</summary>
     string? RejectionReason { get; }
 
+    /// <summary>What kept SPT from being started the last time, or null.</summary>
+    string? StartError { get; }
+
+    /// <summary>
+    /// Whether an SPT still runs from before the manager was started. It then counts as failed until it is stopped.
+    /// Call this once, before anything else.
+    /// </summary>
+    bool TakeOverLeftover();
+
     /// <summary>
     /// Starts SPT and returns without waiting for it to be healthy. Does nothing if SPT is already there.
     /// A failure is reported by <see cref="State"/> and <see cref="Log"/>, not thrown.

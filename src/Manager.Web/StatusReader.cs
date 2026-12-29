@@ -7,7 +7,10 @@ namespace Manager.Web;
 internal sealed record ManagerStatus(
     string State, DateTimeOffset? RunningSince, string SptVersion, string? FikaVersion, bool Busy, string? Step,
     string? LastError, string PanelPassword, string PackCode, bool ModsRejected, string? RejectionReason,
-    string ManagerVersion);
+    string ManagerVersion, SptOffer? SptUpdate);
+
+/// <summary>A newer SPT that the page can install.</summary>
+internal sealed record SptOffer(string Version);
 
 internal interface IStatusReader
 {
@@ -24,7 +27,7 @@ internal sealed class StatusReader(
     public ManagerStatus Read()
     {
         var operation = gate.Current is { IsChange: true } change ? change : null;
-        var error = gate.LastError;
+        var error = gate.LastError ?? server.StartError;
         try
         {
             // The list is left alone while a change works on it.
@@ -39,6 +42,7 @@ internal sealed class StatusReader(
             server.State.ToString().ToLowerInvariant(), server.RunningSince, settings.SptVersion, _fika.Item1,
             operation is not null, operation is null ? null : runner.Step ?? operation.Step,
             error, spt.PanelStartPassword, pack.Code, server.ModsRejected,
-            server.RejectionReason is { } reason ? text.Clean(reason) : null, PanelUpdates.Own.ToString());
+            server.RejectionReason is { } reason ? text.Clean(reason) : null, PanelUpdates.Own.ToString(),
+            settings.NewerSpt is { } newer ? new SptOffer(newer) : null);
     }
 }

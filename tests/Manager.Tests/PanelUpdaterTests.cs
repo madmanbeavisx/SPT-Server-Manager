@@ -39,7 +39,14 @@ public sealed class PanelUpdaterTests : IDisposable
         }
         closing.Cancel();
         await running;
-        return _mailbox.Last()!;
+
+        // Windows cannot read the file while the heartbeat replaces it. The real updater only runs on Linux.
+        using var reading = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            if (_mailbox.Last() is { } last) return last;
+            await Task.Delay(10, reading.Token);
+        }
     }
 
     [Fact]

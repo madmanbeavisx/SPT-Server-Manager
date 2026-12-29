@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up SPT Server Manager</title>
+<link rel="stylesheet" href="style.css">
+<script src="setup.js" defer></script>
+</head>
+<body>
+<main id="setup">
+  <h1>Set up SPT Server Manager</h1>
+  <p id="message" class="error" role="alert"></p>
+
+  <form id="code-form" hidden>
+    <label for="code">Code from the program's window</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+    <button class="main">Continue</button>
+  </form>
+
+  <form id="form" hidden>
+    <fieldset>
+      <legend>This panel</legend>
+      <label for="password">Password for the panel</label>
+      <input id="password" type="password" autocomplete="new-password" minlength="8" aria-describedby="password-note" required>
+      <p id="password-note" class="muted">At least 8 characters. You need it every time you sign in.</p>
+      <label for="again">Password again</label>
+      <input id="again" type="password" autocomplete="new-password" required>
+    </fieldset>
+
+    <fieldset>
+      <legend>Players</legend>
+      <label for="address">Address that players use to join</label>
+      <input id="address" list="addresses" autocomplete="off" spellcheck="false" aria-describedby="address-note" required>
+      <datalist id="addresses"></datalist>
+      <p id="address-note" class="muted">For players in your home network, this is this computer's own address. For players elsewhere, it is your public or VPN address.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>SPT server</legend>
+      <label class="choice"><input type="radio" name="way" value="new" checked> Set up a new SPT server</label>
+      <div id="new">
+        <p id="new-text"></p>
+        <p class="muted">SPT is made by its own team, not by this project. Its licence is <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a>, which does not allow commercial use.</p>
+      </div>
+      <label class="choice"><input type="radio" name="way" value="existing"> Use an SPT folder I have</label>
+      <div id="existing" hidden>
+        <label for="folder">Path of the folder on this computer</label>
+        <div class="row"><input id="folder" autocomplete="off" spellcheck="false"><button id="check" type="button">Check</button></div>
+        <div id="report" role="status"></div>
+        <label id="take-fika-line" class="choice" hidden><input id="take-fika" type="checkbox"> Let the panel manage Fika</label>
+      </div>
+    </fieldset>
+
+    <p class="muted">Server mods run with the same rights as this panel, so only install mods that you trust. They could read the panel's files.</p>
+    <button id="begin" class="main">Set up</button>
+  </form>
+
+  <div id="working" hidden>
+    <p id="step" role="status"></p>
+    <progress id="bar" aria-labelledby="step"></progress>
+    <p id="amount" class="muted"></p>
+    <p class="muted">Keep the program's window open. This page goes on to the panel by itself.</p>
+  </div>
+</main>
+</body>
+</html>

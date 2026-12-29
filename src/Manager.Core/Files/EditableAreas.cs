@@ -50,13 +50,13 @@ public sealed class ClientModArea(ManagerPaths paths, IModStore store, IModsChan
 }
 
 /// <summary>SPT's own settings. A change is also saved outside the container, like those made in SPT's panel.</summary>
-public sealed class SptSettingsArea(string configs, ConfigOverlay overlay) : IEditableArea
+public sealed class SptSettingsArea(string configs, IKeptSettings kept) : IEditableArea
 {
     public string Key => "spt";
 
     public IReadOnlyList<EditableFolder> Folders() => [new("configs", "SPT settings", configs)];
 
-    public bool Allows(string path) => overlay.Names().Contains(path);
+    public bool Allows(string path) => kept.Names().Contains(path);
 
-    public void Changed(string path) => overlay.Keep(path);
+    public void Changed(string path) => kept.Keep(path);
 }
