@@ -4,6 +4,8 @@
 //                                                      builds the image that is tested
 //   node tests/container/smoke.mjs [--only <scenario>]
 //
+// With NARCONET_ZIP=<NarcoNet 2.2.0 or newer> it also tries the settings that NarcoNet sends itself.
+//
 // Every scenario has its own container and its own named volumes. Folders of this computer are not used, because
 // folders mounted from Windows do not keep Linux owners and modes, which is most of what is tested here.
 // Everything it makes has this run's random name in it, and only that is removed at the end.
@@ -536,6 +538,18 @@ const scenarios = {
     await server.waitUntil('running');
     const row = (await server.api('GET', '/api/mods')).mods.find(mod => mod.uploaded);
     check('it is still listed after a restart', row?.name === 'Smoke-Client', JSON.stringify(row));
+
+    if (!process.env.NARCONET_ZIP) {
+      console.log('      Skipped: settings through NarcoNet. Set NARCONET_ZIP to the zip of NarcoNet 2.2.0.');
+      return;
+    }
+    status = await server.apply(await server.upload(await readFile(process.env.NARCONET_ZIP), 'NarcoNet.zip'));
+    check('NarcoNet installs', status.lastError === null && status.state === 'running', status.lastError);
+    const settings = await server.read('cat /opt/spt/user/mods/NarcoNet-Server/settings.yaml');
+    check('NarcoNet has the chosen setting only', settings.includes('"Shared"') && !settings.includes('Private'), settings);
+    const narcoPack = Buffer.from(await (await server.send('GET', `/pack/${status.packCode}`)).arrayBuffer());
+    check('the player pack has NarcoNet in place of Server Settings',
+      narcoPack.includes('BepInEx/plugins/MadManBeavis-NarcoNet/') && !narcoPack.includes('/ServerSettings/'));
   },
 
   async replace({ check }) {

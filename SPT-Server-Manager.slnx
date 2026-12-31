@@ -4,6 +4,7 @@
     <Project Path="src/Manager.Web/Manager.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/fake-narconet/fake-narconet.csproj" />
     <Project Path="tests/fake-spt/fake-spt.csproj" />
     <Project Path="tests/Manager.Tests/Manager.Tests.csproj" />
   </Folder>

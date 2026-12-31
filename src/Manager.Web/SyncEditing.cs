@@ -5,7 +5,9 @@ namespace Manager.Web;
 
 /// <param name="Trouble">Why the settings cannot be shown, or what went wrong after a change. Otherwise null.</param>
 /// <param name="View">Null if they cannot be shown.</param>
-internal sealed record SyncState(bool Installed, string? Trouble = null, string? Version = null, bool CanUndo = false, SyncView? View = null);
+/// <param name="HasGroups">Whether this NarcoNet knows groups.</param>
+internal sealed record SyncState(bool Installed, string? Trouble = null, string? Version = null, bool CanUndo = false, SyncView? View = null,
+    bool HasGroups = false);
 
 /// <summary>NarcoNet's settings on the page. They are saved like any other file, so Edit files can undo them too.</summary>
 internal interface ISyncEditing
@@ -35,7 +37,7 @@ internal sealed class SyncEditing(SyncSettings settings, IFileEditing files) : I
             return new SyncState(true, $"NarcoNet uses {install.ConfigFile} here. This page can only change {OnlyYaml}, so use Edit files for it.");
         try
         {
-            return Show(files.Read(PathOf(install)));
+            return Show(install, files.Read(PathOf(install)));
         }
         catch (FileRefusedException e)
         {
@@ -48,7 +50,7 @@ internal sealed class SyncEditing(SyncSettings settings, IFileEditing files) : I
         if (settings.Find() is not { ConfigFile: OnlyYaml } install) return true;
         try
         {
-            return SyncSettings.IsSent(files.Read(PathOf(install)).Text, path);
+            return SyncSettings.IsSent(files.Read(PathOf(install)).Text, path, install.HasGroups);
         }
         catch (FileRefusedException)
         {
@@ -60,15 +62,26 @@ internal sealed class SyncEditing(SyncSettings settings, IFileEditing files) : I
 
     public async Task<SyncState> ChangeAsync(SyncChange change, string version)
     {
-        var path = PathOf(Installed());
+        var install = Installed();
+        if (!install.HasGroups && change is AddGroup or ChangeGroup or RemoveGroup or SetSending { Group: not null } or SetFileRules)
+            throw new FileRefusedException($"Groups need NarcoNet {SyncInstall.WithGroups}.");
+        var path = PathOf(install);
         var file = files.Read(path);
         if (file.Version != version) throw Changed();
-        return Show(await files.SaveAsync(path, settings.Change(file.Text, change), version));
+        // Read again, as what is chosen for client mods may have been written into it as well.
+        var saved = await files.SaveAsync(path, settings.Change(file.Text, change), version);
+        return Show(install, files.Read(path) with { Trouble = saved.Trouble });
     }
 
-    public async Task<SyncState> UndoAsync(string version) => Show(await files.UndoAsync(PathOf(Installed()), version));
+    public async Task<SyncState> UndoAsync(string version)
+    {
+        var install = Installed();
+        var undone = await files.UndoAsync(PathOf(install), version);
+        return Show(install, files.Read(PathOf(install)) with { Trouble = undone.Trouble });
+    }
 
-    private SyncState Show(FileText file) => new(true, file.Trouble, file.Version, file.CanUndo, settings.View(file.Text));
+    private SyncState Show(SyncInstall install, FileText file) =>
+        new(true, file.Trouble, file.Version, file.CanUndo, settings.View(file.Text, install.HasGroups), install.HasGroups);
 
     private SyncInstall Installed() =>
         settings.Find() is { ConfigFile: OnlyYaml } install ? install : throw Changed();

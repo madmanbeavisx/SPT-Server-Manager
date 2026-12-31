@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.0
+
+- New: groups of players on the **NarcoNet** tab, such as admins. A group has the players you choose, everyone in Fika's list of admins, or both. A mod can be **Only** for one group.
+- New: on the **Client mods** tab, a group can get other settings than everyone else.
+- New: you choose for each setting, or for a whole mod, whether players see it in the game's mod settings (F12), see it greyed out, or do not see it. This does not protect the file on the player's computer.
+- New: **First time only** for files that are sent whole. A player who has the file keeps their own.
+- New: the page says which settings are usually personal, such as keys and volumes, and can leave them all to the players.
+- Changed: with NarcoNet 2.2.0, NarcoNet sets the settings itself. The plugin "Server Settings" is then no longer sent, and NarcoNet removes it from players. They keep the values they have, and nobody gets a starting value twice.
+- **After you update NarcoNet to 2.2.0, every player has to install the new player pack once.** An older NarcoNet in their game does not update itself. It still removes Server Settings, so until then that player gets no settings from you.
+- All of this needs NarcoNet 2.2.0. With an older one, or without NarcoNet, everything works as in 1.6.0.
+
 ## 1.7.0
 
 - New: install mods straight from GitHub. Paste the link of a repository, a release or a file in a release, and click **Get from GitHub**. It gets the same confirmation, backup and undo as an upload.

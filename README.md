@@ -177,9 +177,24 @@ On the **Client mods** tab you decide the settings of client mods for all player
 | **Starting value** | Your value once. After that they can change it. **Give it to everyone again** sets it one more time. |
 | **Player's own** | Nothing. All settings start like this. |
 
+### With NarcoNet 2.2.0
+
+**After the update to 2.2.0, every player has to install the new player pack once.** An older NarcoNet in their game does not update itself, and until then that player gets no settings, first-time files or group mods.
+
+NarcoNet then sets the settings itself, at each player's next game start. SPT does not have to restart for a setting. The page also has more choices:
+
+- **For** chooses who gets it. For a [group](#groups) you only choose what is different. The rest is **Same as everyone**.
+- **In F12** chooses what players see in the game's mod settings: **Automatic** greys out what must match, and **Shown**, **Greyed out** and **Hidden** do what they say. **This mod in F12** does the same for the whole mod. Hiding a setting does not protect the player's file.
+- Files that are sent whole have **Player's own**, **First time only** and **Always match**. With **First time only**, a player who has the file keeps their own. Restart SPT after you change who gets a file.
+- Settings that are usually personal, such as keys, positions, colors and volumes, are marked. **Leave the personal settings to the players** changes them all at once, and you still have to save.
+- The choices are in NarcoNet's `settings.yaml`. If you wrote that file yourself, the manager leaves it alone until you click **Replace it with the choices here**, and then keeps a copy in `data/client-settings`.
+- The plugin **Server Settings** is no longer sent. NarcoNet removes it from players, who keep their values.
+
+### Good to know
+
 - Settings files that are not a `.cfg` in `BepInEx/config` can only be sent whole. In `BepInEx/config` they then replace the player's file at every start. In other folders they do so when the player extracts the new pack or NarcoNet sends them.
 - Players get changes with the new player pack, or from NarcoNet at their next game start. If NarcoNet is set to hold the plugin back, the tab says so.
-- The small plugin **Server Settings** does this in the players' game. It comes with the player pack by itself, only while you send something. If you stop sending, players who use the pack remove the files that the pack lists.
+- Without NarcoNet 2.2.0, the small plugin **Server Settings** does this in the players' game. It comes with the player pack by itself, only while you send something. If you stop sending, players who use the pack remove the files that the pack lists.
 - If you remove a file here, players keep the values they have and can change them again.
 - **This does not stop cheating.** A player who removes the plugin can change everything again.
 - Fika's own file also holds network settings of one player. Leave those as the player's own.
@@ -191,10 +206,24 @@ If NarcoNet is installed, the page has a tab for what it sends. SPT uses changes
 
 - For each client mod: **Everyone** gets it, **Players choose** (it is on at first), or **Don't send**. Clear **On headless** for mods that Fika headless clients do not need.
 - **Also send** is for other files, such as the settings of a mod. A folder is made the same as on the server, so players lose what else is in it.
+- With NarcoNet 2.2.0, a mod can also be **Only** for one [group](#groups).
 - **Never send** and **Not on headless** take files, folders and patterns such as `**/*.log`.
 - Players who already have a mod keep it when you choose **Don't send**.
 - **Never send does not make a file secret.** Someone who knows its name can still download it from NarcoNet if a folder above it is in the settings, even one that is off. NarcoNet's own settings list `user/mods`, so this includes the settings of server mods. Remove `SPT_Runtime/user/mods` under **Also send** if you do not send server mods.
 - Only the lines you change are touched in NarcoNet's `config.yaml`, so your comments stay. You can still change the file under **Edit files**, which is the only way if it is JSON.
+
+### Groups
+
+With NarcoNet 2.2.0, some players can get other mods and settings than the rest, for example admins.
+
+1. Click **Add a group**, name it, and choose its players. **Everyone in Fika's list of admins** follows `adminIds` in Fika's settings.
+2. Choose **Only** and the group's name for a mod, or choose the group on the **Client mods** tab.
+3. Restart SPT. Until then, everyone still gets a mod that you gave to a group.
+
+- If somebody is in several groups, the first one counts.
+- The player pack does not have a group's mods, because everyone can use its link. Players in the group get them from NarcoNet.
+- To delete a group, first choose who gets its mods.
+- **A profile ID is not a password.** Groups keep mods away from ordinary players, but not from somebody who forges requests.
 
 ## SVM
 

@@ -7,6 +7,7 @@ using Manager.Core.Files;
 using Manager.Core.Server;
 using ServerSettings.Shared;
 using static Manager.Core.Mods.LinkSafeFiles;
+using FileRule = Manager.Core.NarcoNet.FileRule;
 
 namespace Manager.Core.ClientSettings;
 
@@ -26,7 +27,33 @@ public sealed class ClientSettingsStore(ManagerPaths paths)
 
     private readonly Lock _lock = new();
 
-    private sealed record Saved(bool Send, IReadOnlyList<SettingChoice> Choices);
+    // What came after version 1.6.0 is only written if it is chosen, so that older versions of a file still count as the same.
+    /// <param name="File">Null for a file that is sent always or not at all, as Send says.</param>
+    private sealed record Saved(bool Send, IReadOnlyList<SettingChoice> Choices,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MenuChoice? Menu = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FileRule? File = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int FileRound = 0,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, GroupPart>? Groups = null)
+    {
+        [JsonIgnore]
+        public FileRule Rule => File ?? (Send ? FileRule.Always : FileRule.Own);
+
+        public Saved WithRule(FileRule rule, int round) => this with
+        {
+            Send = rule != FileRule.Own, File = rule == FileRule.Once ? rule : null, FileRound = round,
+        };
+
+        public Saved WithGroup(string group, GroupPart part)
+        {
+            var all = (Groups ?? new Dictionary<string, GroupPart>()).Where(g => !Is(g.Key, group)).ToDictionary();
+            if (part.IsDifferent || part.FileRound > 0) all[group] = part;
+            return this with { Groups = all.Count > 0 ? all : null };
+        }
+
+        public GroupPart Of(string group) => Groups?.FirstOrDefault(g => Is(g.Key, group)).Value ?? new GroupPart([]);
+
+        private static bool Is(string one, string other) => one.Equals(other, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <param name="After">The version that this was replaced by.</param>
     private sealed record Before(string After, string Text, Saved Saved);
@@ -68,13 +95,16 @@ public sealed class ClientSettingsStore(ManagerPaths paths)
         {
             var all = Load();
             var old = all.ContainsKey(path) ? Find(all, path) : null;
-            var saved = old is null ? new Saved(false, []) : new Saved(old.Send, old.Choices);
+            var saved = old is null ? new Saved(false, []) : all[path];
             return Replace(all, old, old?.Path ?? path, text, saved);
         }
     }
 
     /// <param name="send">Whether a whole file is sent. Of no meaning for others.</param>
-    public ClientFileState Save(string path, string version, string text, IReadOnlyList<SettingChoice> choices, bool send)
+    /// <param name="menu">For all settings of the file in the F12 menu.</param>
+    /// <param name="file">How a whole file is sent, or null for what <paramref name="send"/> says.</param>
+    public ClientFileState Save(string path, string version, string text, IReadOnlyList<SettingChoice> choices, bool send,
+        MenuChoice? menu = null, FileRule? file = null)
     {
         lock (_lock)
         {
@@ -89,22 +119,74 @@ public sealed class ClientSettingsStore(ManagerPaths paths)
             var kept = Merge(old, choices);
             CheckNames(kept);
             CheckValues(old, text, kept);
-            return Replace(all, old, old.Path, text, new(send && IsWhole(old.Path, text), kept));
+            var saved = all[old.Path] with { Choices = kept, Menu = menu };
+            var rule = !IsWhole(old.Path, text) ? FileRule.Own : file ?? (!send ? FileRule.Own : old.Send ? old.File : FileRule.Always);
+            return Replace(all, old, old.Path, text, saved.WithRule(rule, FileRound(rule, old.File, saved.FileRound)));
         }
     }
 
-    /// <summary>Gives a starting value to all players one more time.</summary>
-    public ClientFileState Again(string path, string version, string section, string key)
+    // Who has the file already has had round 1. As with settings, a round that was given out is kept.
+    private static int FileRound(FileRule? rule, FileRule? before, int known) =>
+        rule == FileRule.Once || before is not (null or FileRule.Own) ? Math.Max(known, 1) : known;
+
+    /// <summary>Saves what is different for a group. Its values are checked against the file as it is.</summary>
+    public ClientFileState SaveGroup(string path, string version, string group, GroupPart part)
     {
         lock (_lock)
         {
             var all = Load();
             var old = Find(all, path, version);
-            if (old.Choices.FirstOrDefault(c => c.Section == section && c.Key == key) is not { Choice: Choice.Start } choice)
+            var saved = all[old.Path];
+            var before = saved.Of(group);
+            var settings = Merge(before, old.Whole ? [] : part.Settings);
+            CheckGroup(old, before, settings);
+            var file = old.Whole ? part.File : null;
+            return Replace(all, old, old.Path, old.Text,
+                saved.WithGroup(group, new GroupPart(settings, part.Menu, file, FileRound(file, before.File, before.FileRound))));
+        }
+    }
+
+    /// <summary>Gives a starting value to all players, or to those in a group with its own value, one more time.</summary>
+    public ClientFileState Again(string path, string version, string section, string key, string? group = null)
+    {
+        lock (_lock)
+        {
+            var all = Load();
+            var old = Find(all, path, version);
+            var saved = all[old.Path];
+            if (group is not null)
+            {
+                var part = saved.Of(group);
+                if (part.Settings.FirstOrDefault(s => s.Section == section && s.Key == key) is not { Choice: Choice.Start } own)
+                    throw new FileRefusedException("This setting has no starting value of its own for this group.");
+                var next = NextRound();
+                return Replace(all, old, old.Path, old.Text,
+                    saved.WithGroup(group, part with { Settings = [.. part.Settings.Select(s => s == own ? s with { Round = next } : s)] }));
+            }
+            if (saved.Choices.FirstOrDefault(c => c.Section == section && c.Key == key) is not { Choice: Choice.Start } choice)
                 throw new FileRefusedException("This setting has no starting value.");
             var round = NextRound();
             return Replace(all, old, old.Path, old.Text,
-                new(old.Send, [.. old.Choices.Select(c => c == choice ? c with { Round = round } : c)]));
+                saved with { Choices = [.. saved.Choices.Select(c => c == choice ? c with { Round = round } : c)] });
+        }
+    }
+
+    /// <summary>Gives a whole file that players get once to them one more time.</summary>
+    public ClientFileState FileAgain(string path, string version, string? group = null)
+    {
+        lock (_lock)
+        {
+            var all = Load();
+            var old = Find(all, path, version);
+            var saved = all[old.Path];
+            var part = group is null ? null : saved.Of(group);
+            if (!old.Whole || (part is null ? saved.Rule : part.File) != FileRule.Once)
+                throw new FileRefusedException("This file is not one that players get the first time only.");
+            // Higher than the first round, which everyone with a file counts as having had.
+            var (known, round) = (part?.FileRound ?? saved.FileRound, 0);
+            while (round <= known) round = NextRound();
+            return Replace(all, old, old.Path, old.Text,
+                part is null ? saved with { FileRound = round } : saved.WithGroup(group!, part with { FileRound = round }));
         }
     }
 
@@ -144,21 +226,57 @@ public sealed class ClientSettingsStore(ManagerPaths paths)
     private List<SettingChoice> Merge(ClientFileState old, IReadOnlyList<SettingChoice> wanted)
     {
         var known = old.Choices.ToDictionary(c => (c.Section, c.Key));
-        var merged = known.ToDictionary(c => c.Key, c => c.Value with { Choice = Choice.Own });
+        var merged = known.ToDictionary(c => c.Key, c => c.Value with { Choice = Choice.Own, Menu = null });
         int? next = null;
         foreach (var choice in wanted)
         {
             var key = (choice.Section, choice.Key);
-            if (known.TryGetValue(key, out var before)) merged[key] = choice with { Round = before.Round };
+            if (known.TryGetValue(key, out var before) && (before.Round > 0 || choice.Choice == Choice.Own))
+                merged[key] = choice with { Round = before.Round };
             else if (choice.Choice != Choice.Own) merged[key] = choice with { Round = next ??= NextRound() };
+            else if (choice.Menu is not null) merged[key] = choice with { Round = 0 };
         }
         return [.. merged.Values];
     }
 
+    /// <summary>The same for a group. A setting that is as for everyone again only stays here for its round.</summary>
+    private List<GroupSetting> Merge(GroupPart old, IReadOnlyList<GroupSetting> wanted)
+    {
+        var known = old.Settings.ToDictionary(s => (s.Section, s.Key));
+        var merged = known.Where(s => s.Value.Round > 0).ToDictionary(s => s.Key, s => s.Value with { Choice = null, Value = null, Menu = null });
+        int? next = null;
+        foreach (var setting in wanted.Where(setting => setting.IsDifferent))
+        {
+            var key = (setting.Section, setting.Key);
+            var round = known.GetValueOrDefault(key)?.Round ?? 0;
+            var hasValue = setting.Choice is Choice.Start or Choice.Must;
+            if (hasValue && round == 0) round = next ??= NextRound();
+            merged[key] = setting with { Value = hasValue ? setting.Value?.Trim() : null, Round = round };
+        }
+        return [.. merged.Values];
+    }
+
+    private static void CheckGroup(ClientFileState file, GroupPart before, IReadOnlyList<GroupSetting> settings)
+    {
+        var entries = new CfgText(file.Text).Entries.ToDictionary(e => (e.Section, e.Key));
+        foreach (var setting in settings.Where(setting => setting.IsDifferent))
+        {
+            if (before.Settings.Contains(setting)) continue; // Also if the setting is gone from the file.
+            if (!entries.TryGetValue((setting.Section, setting.Key), out var entry))
+                throw new FileRefusedException($"{setting.Section}, \"{setting.Key}\": This setting is not in the file any more. Nothing was saved.");
+            var mistake = !CfgText.IsName(setting.Section) || !CfgText.IsName(setting.Key) ? BadName
+                : setting.Choice is not (Choice.Start or Choice.Must) ? null
+                : setting.Value is null ? "Enter a value." : SettingCheck.Mistake(entry, setting.Value);
+            if (mistake is not null) throw new FileRefusedException($"{setting.Section}, \"{setting.Key}\": {mistake} Nothing was saved.");
+        }
+    }
+
+    private const string BadName = "Mods cannot have a setting or section with this name, so it cannot be sent.";
+
     private static void CheckNames(IReadOnlyList<SettingChoice> choices)
     {
-        if (choices.FirstOrDefault(c => c.Choice != Choice.Own && !(CfgText.IsName(c.Section) && CfgText.IsName(c.Key))) is { } wrong)
-            throw new FileRefusedException($"{wrong.Section}, \"{wrong.Key}\": Mods cannot have a setting or section with this name, so it cannot be sent. Nothing was saved.");
+        if (choices.FirstOrDefault(c => (c.Choice != Choice.Own || c.Menu is not null) && !(CfgText.IsName(c.Section) && CfgText.IsName(c.Key))) is { } wrong)
+            throw new FileRefusedException($"{wrong.Section}, \"{wrong.Key}\": {BadName} Nothing was saved.");
     }
 
     private static void CheckValues(ClientFileState old, string text, IReadOnlyList<SettingChoice> choices)
@@ -193,7 +311,7 @@ public sealed class ClientSettingsStore(ManagerPaths paths)
 
         // First, so that a file is never changed without a way back.
         if (old is null) Delete(UndoFile(path));
-        else Write(UndoFile(path), JsonSerializer.SerializeToUtf8Bytes(new Before(version, old.Text, new(old.Send, old.Choices)), Json));
+        else Write(UndoFile(path), JsonSerializer.SerializeToUtf8Bytes(new Before(version, old.Text, all[path]), Json));
         Write(FileOf(path), EditableText.Encode(text));
         all[path] = saved;
         SaveAll(all);
@@ -213,7 +331,22 @@ public sealed class ClientSettingsStore(ManagerPaths paths)
     {
         var version = VersionOf(text, saved);
         var whole = IsWhole(path, text);
-        return new(path, text, version, whole, whole && saved.Send, saved.Choices, Previous(path, version) is not null);
+        var rule = whole ? saved.Rule : FileRule.Own;
+        return new(path, text, version, whole, rule != FileRule.Own, saved.Choices, Previous(path, version) is not null,
+            saved.Menu, rule, saved.FileRound, Visible(saved.Groups, whole),
+            whole && (rule != FileRule.Own || saved.FileRound > 0
+                || saved.Groups?.Values.Any(part => part.FileRound > 0 || part.File is not (null or FileRule.Own)) == true));
+    }
+
+    private static Dictionary<string, GroupPart>? Visible(IReadOnlyDictionary<string, GroupPart>? groups, bool whole)
+    {
+        var parts = groups?.Select(group => (group.Key, Part: group.Value with
+            {
+                Settings = whole ? [] : [.. group.Value.Settings.Where(setting => setting.IsDifferent)],
+                File = whole ? group.Value.File : null,
+            }))
+            .Where(group => group.Part.IsDifferent).ToDictionary(group => group.Key, group => group.Part, StringComparer.OrdinalIgnoreCase);
+        return parts is { Count: > 0 } ? parts : null;
     }
 
     private static string VersionOf(string text, Saved saved) =>
@@ -253,7 +386,8 @@ public sealed class ClientSettingsStore(ManagerPaths paths)
             foreach (var (path, saved) in JsonSerializer.Deserialize<Dictionary<string, Saved>>(File.ReadAllBytes(ChoicesFile), Json)
                 ?? throw new JsonException())
             {
-                if (saved is null || saved.Choices.Contains(null!) || UploadRules.Check(path) != path) throw new JsonException();
+                if (saved is null || saved.Choices.Contains(null!)
+                    || saved.Groups?.Values.Any(part => part is null || part.Settings.Contains(null!)) == true || UploadRules.Check(path) != path) throw new JsonException();
                 all.Add(path, saved);
             }
             return all;

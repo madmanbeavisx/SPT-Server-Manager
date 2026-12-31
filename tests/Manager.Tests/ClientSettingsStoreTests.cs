@@ -2,6 +2,7 @@ using System.Text;
 using Manager.Core;
 using Manager.Core.ClientSettings;
 using Manager.Core.Files;
+using Manager.Core.NarcoNet;
 
 namespace Manager.Tests;
 
@@ -330,5 +331,219 @@ public sealed class ClientSettingsStoreTests : IDisposable
         _store.Put(Maps, Cfg);
         File.WriteAllText(Path.Combine(_paths.ClientSettings, "choices.json"), content);
         Assert.Throws<InvalidDataException>(() => _store.All());
+    }
+
+    // ---- Groups, F12 and whole files ----
+
+    private static GroupSetting For(string key, Choice? choice, string? value = null, MenuChoice? menu = null, string section = "Map") =>
+        new(section, key, choice, value, 0, menu);
+
+    private ClientFileState ForGroup(string group, params GroupSetting[] settings) =>
+        _store.SaveGroup(Maps, _store.Read(Maps).Version, group, new GroupPart(settings));
+
+    [Fact]
+    public void Reads_the_choices_of_1_6_0()
+    {
+        _store.Put(Maps, Cfg);
+        _store.Put(Preset, "{}");
+        File.WriteAllText(Path.Combine(_paths.ClientSettings, "rounds.json"), """{"Server":"0123456789abcdef0123456789abcdef","Last":4}""");
+        File.WriteAllText(Path.Combine(_paths.ClientSettings, "choices.json"), """
+            {
+              "BepInEx/config/maps.cfg": {
+                "Send": false,
+                "Choices": [
+                  { "Section": "Map", "Key": "Bosses", "Choice": "Must", "Round": 1 },
+                  { "Section": "Map", "Key": "Level", "Choice": "Start", "Round": 4 }
+                ]
+              },
+              "BepInEx/plugins/SAIN/hard.json": {
+                "Send": true,
+                "Choices": []
+              }
+            }
+            """);
+        var file = _store.Read(Maps);
+        Assert.Equal([new("Map", "Bosses", Choice.Must, 1), new("Map", "Level", Choice.Start, 4)], file.Choices);
+        Assert.Null(file.Groups);
+        Assert.Equal((true, FileRule.Always), (_store.Read(Preset).Send, _store.Read(Preset).File));
+
+        // Its way of telling versions apart still holds, or nothing from before could be undone.
+        Assert.Equal(Hash("""
+            {
+              "Send": false,
+              "Choices": [
+                {
+                  "Section": "Map",
+                  "Key": "Bosses",
+                  "Choice": "Must",
+                  "Round": 1
+                },
+                {
+                  "Section": "Map",
+                  "Key": "Level",
+                  "Choice": "Start",
+                  "Round": 4
+                }
+              ]
+            }
+            """.ReplaceLineEndings(Environment.NewLine) + Cfg), file.Version);
+        Assert.Equal([1, 4], Choose(Of("Bosses", Choice.Must), Of("Level", Choice.Start)).Choices.Select(c => c.Round));
+
+        static string Hash(string text) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    [Fact]
+    public void A_group_holds_only_what_is_different()
+    {
+        _store.Put(Maps, Cfg);
+        Choose(Of("Bosses", Choice.Must));
+        var file = ForGroup("admin", For("Bosses", Choice.Own), For("Level", null, menu: MenuChoice.Hidden), For("Open", null, section: "Keys"));
+        Assert.Equal([For("Bosses", Choice.Own), For("Level", null, menu: MenuChoice.Hidden)], file.For("ADMIN")!.Settings);
+        Assert.Null(file.For("vip"));
+        Assert.Equal(Choice.Must, ChoiceOf("Bosses"));
+        Assert.Equal(Cfg, file.Text);
+    }
+
+    [Fact]
+    public void A_group_has_its_own_value()
+    {
+        _store.Put(Maps, Cfg);
+        Choose(Of("Level", Choice.Start));
+        var part = ForGroup("admin", For("Level", Choice.Start, " 3 "), For("Bosses", Choice.Must, "false")).For("admin")!;
+        Assert.Equal([("3", 2), ("false", 2)], part.Settings.Select(s => (s.Value!, s.Round)));
+        Assert.Equal("1", Assert.Single(SettingRules.Of(_store.All()).Settings).Value);
+    }
+
+    [Theory]
+    [InlineData("Level", "4")]
+    [InlineData("Level", null)]
+    [InlineData("Bosses", "maybe")]
+    [InlineData("Bosses", "true\nx = 1")]
+    [InlineData("Gone", "1")]
+    public void A_value_that_does_not_fit_is_refused_for_a_group(string key, string? value)
+    {
+        var file = _store.Put(Maps, Cfg);
+        Assert.Contains(key, Assert.Throws<FileRefusedException>(() => ForGroup("admin", For(key, Choice.Must, value))).Message);
+        Assert.Equal(file.Version, _store.Read(Maps).Version);
+    }
+
+    [Fact]
+    public void Again_for_a_group_leaves_the_others()
+    {
+        _store.Put(Maps, Cfg);
+        Choose(Of("Level", Choice.Start));
+        ForGroup("vip", For("Level", Choice.Start, "2"));
+        var file = ForGroup("admin", For("Level", Choice.Start, "3"));
+        file = _store.Again(Maps, file.Version, "Map", "Level", "admin");
+        Assert.Equal([1, 2, 4], [file.Choices.Single().Round, file.For("vip")!.Settings[0].Round, file.For("admin")!.Settings[0].Round]);
+        file = _store.Again(Maps, file.Version, "Map", "Level");
+        Assert.Equal([5, 2, 4], [file.Choices.Single().Round, file.For("vip")!.Settings[0].Round, file.For("admin")!.Settings[0].Round]);
+        Assert.Throws<FileRefusedException>(() => _store.Again(Maps, file.Version, "Map", "Bosses", "admin"));
+        Assert.Throws<FileRefusedException>(() => _store.Again(Maps, file.Version, "Map", "Level", "none"));
+    }
+
+    [Fact]
+    public void A_group_that_goes_back_and_forth_does_not_get_a_value_again()
+    {
+        _store.Put(Maps, Cfg);
+        var round = ForGroup("admin", For("Level", Choice.Start, "3")).For("admin")!.Settings[0].Round;
+        ForGroup("admin");
+        Assert.Equal(round, ForGroup("admin", For("Level", Choice.Start, "3")).For("admin")!.Settings[0].Round);
+    }
+
+    [Fact]
+    public void Undo_brings_a_groups_choices_back()
+    {
+        _store.Put(Maps, Cfg);
+        var first = ForGroup("admin", For("Level", Choice.Must, "3"));
+        var second = ForGroup("admin", For("Level", Choice.Must, "2"));
+        var undone = _store.Undo(Maps, second.Version);
+        Assert.Equal(("3", first.Version), (undone.For("admin")!.Settings[0].Value, undone.Version));
+        Assert.Equal("2", _store.Undo(Maps, undone.Version).For("admin")!.Settings[0].Value);
+    }
+
+    [Fact]
+    public void Saving_everyone_keeps_the_groups()
+    {
+        _store.Put(Maps, Cfg);
+        ForGroup("admin", For("Level", Choice.Must, "3"));
+        Assert.NotNull(Choose(Of("Bosses", Choice.Must)).For("admin"));
+        Assert.NotNull(_store.Put(Maps, Cfg + "# new\n").For("admin"));
+        Assert.Equal("3", new ClientSettingsStore(_paths).Read(Maps).For("Admin")!.Settings[0].Value);
+    }
+
+    [Fact]
+    public void A_second_tab_is_noticed()
+    {
+        var file = _store.Put(Maps, Cfg);
+        ForGroup("admin", For("Level", Choice.Must, "3"));
+        Assert.Throws<FileChangedException>(() => _store.Save(Maps, file.Version, Cfg, [Of("Bosses", Choice.Must)], false));
+        Assert.Throws<FileChangedException>(() => _store.SaveGroup(Maps, file.Version, "vip", new GroupPart([])));
+        Assert.Throws<FileChangedException>(() => _store.FileAgain(Maps, file.Version));
+    }
+
+    [Fact]
+    public void A_group_setting_with_nothing_different_is_dropped()
+    {
+        var file = _store.Put(Maps, Cfg);
+        Assert.Equal(file.Version, ForGroup("admin", For("Level", null)).Version);
+        ForGroup("admin", For("Level", null, menu: MenuChoice.Greyed));
+        file = ForGroup("admin", For("Level", null));
+        Assert.Null(file.Groups);
+        Assert.DoesNotContain("admin", File.ReadAllText(Path.Combine(_paths.ClientSettings, "choices.json")));
+    }
+
+    [Fact]
+    public void A_choice_of_a_group_whose_setting_is_gone_stays_until_it_is_forgotten()
+    {
+        _store.Put(Maps, Cfg);
+        var level = ForGroup("admin", For("Level", Choice.Must, "3")).For("admin")!.Settings[0];
+        _store.Put(Maps, Cfg.Replace("Level", "Height"));
+        Assert.Equal([level, For("Bosses", Choice.Own)], ForGroup("admin", level, For("Bosses", Choice.Own)).For("admin")!.Settings);
+        Assert.Null(ForGroup("admin").Groups);
+    }
+
+    [Fact]
+    public void What_F12_shows_is_kept_and_needs_no_value()
+    {
+        var file = _store.Put(Maps, Cfg);
+        file = _store.Save(Maps, file.Version, Cfg, [Of("Level", Choice.Own) with { Menu = MenuChoice.Hidden }], false, MenuChoice.Greyed);
+        Assert.Equal((MenuChoice.Greyed, MenuChoice.Hidden, 0), (file.Menu, file.Choices.Single().Menu, file.Choices.Single().Round));
+        Assert.Empty(SettingRules.Of(_store.All()).Settings);
+
+        file = Choose(Of("Level", Choice.Start)); // Now it needs a round.
+        Assert.Equal((null, null, 1), (file.Menu, file.Choices.Single().Menu, file.Choices.Single().Round));
+    }
+
+    [Fact]
+    public void A_whole_file_can_be_given_once_and_again()
+    {
+        var file = _store.Put(Preset, "{}");
+        file = _store.Save(Preset, file.Version, "{}", [], true, file: FileRule.Once);
+        Assert.Equal((true, FileRule.Once, 1), (file.Send, file.File, file.FileRound));
+        file = _store.FileAgain(Preset, file.Version);
+        Assert.Equal(2, file.FileRound); // Who has the file counts as having had the first round.
+
+        file = _store.Save(Preset, file.Version, "{ }", [], send: true); // From a page that does not know about it.
+        Assert.Equal((FileRule.Once, 2), (file.File, file.FileRound));
+        file = _store.Save(Preset, file.Version, "{ }", [], true, file: FileRule.Always);
+        Assert.Throws<FileRefusedException>(() => _store.FileAgain(Preset, file.Version));
+        file = _store.Save(Preset, file.Version, "{ }", [], true, file: FileRule.Once);
+        Assert.Equal(2, file.FileRound);
+    }
+
+    [Fact]
+    public void A_whole_file_can_be_different_for_a_group()
+    {
+        var file = _store.Put(Preset, "{}");
+        file = _store.SaveGroup(Preset, file.Version, "admin", new GroupPart([], File: FileRule.Once));
+        file = _store.FileAgain(Preset, file.Version, "admin");
+        Assert.Equal((FileRule.Own, FileRule.Once, 2), (file.File, file.For("admin")!.File!.Value, file.For("admin")!.FileRound));
+        Assert.Throws<FileRefusedException>(() => _store.FileAgain(Preset, file.Version));
+        Assert.Null(_store.SaveGroup(Preset, file.Version, "admin", new GroupPart([])).Groups);
+
+        // Files with settings to choose from are never sent whole.
+        file = _store.Put(Maps, Cfg);
+        Assert.Null(_store.SaveGroup(Maps, file.Version, "admin", new GroupPart([], File: FileRule.Always)).Groups);
     }
 }

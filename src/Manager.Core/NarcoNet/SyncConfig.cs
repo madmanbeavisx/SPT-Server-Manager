@@ -26,13 +26,15 @@ public enum SyncList
 /// <param name="BuiltIn">Whether every player needs it.</param>
 internal sealed record SyncMod(string Name, IReadOnlyList<string> Paths, bool BuiltIn);
 
-/// <summary>What NarcoNet's config.yaml says, and changes to it.</summary>
-internal sealed class SyncConfig(string text)
+/// <summary>What NarcoNet's config.yaml says, and changes to it. The part about groups is in SyncConfig.Groups.cs.</summary>
+/// <param name="groups">Whether the installed NarcoNet knows groups. An older one gives everyone what is for a group.</param>
+internal sealed partial class SyncConfig(string text, bool groups = true)
 {
     public const string Plugins = "BepInEx/plugins";
     public const string Patchers = "BepInEx/patchers";
     public const string ServerMods = "SPT_Runtime/user/mods";
     public const string OwnPlugin = Plugins + "/MadManBeavis-NarcoNet";
+    public const string OwnPatcher = Patchers + "/MadManBeavis-NarcoNet";
     private const string Fika = Plugins + "/Fika";
 
     private static readonly string[] SyncPaths = ["syncPaths"];
@@ -43,7 +45,8 @@ internal sealed class SyncConfig(string text)
     // Files that must not go to players, and are therefore excluded from the start.
     private static readonly string[] Protected =
     [
-        Plugins + "/sptushonka", Patchers + "/sptushonka-prepatch.dll", OwnPlugin + "/NarcoNet.dll", Fika + "/Fika.Headless.dll",
+        Plugins + "/sptushonka", Patchers + "/sptushonka-prepatch.dll", OwnPlugin + "/NarcoNet.dll",
+        OwnPatcher + "/NarcoNet.Patcher.dll", Fika + "/Fika.Headless.dll",
     ];
 
     private readonly YamlLists _yaml = new(text);
@@ -127,11 +130,11 @@ internal sealed class SyncConfig(string text)
             .Concat(Entries().SelectMany(entry => entry.Exclusions).Where(p => p.Covers(path)).Select(p => (p, false)));
 
     private Sending SendingOf(string path) =>
-        Excluding(path).Any() || Closest(path) is not { } entry ? Sending.Never : entry.Sending;
+        Excluding(path).Any() || IsForGroups(path) || Closest(path) is not { } entry ? Sending.Never : entry.Sending;
 
-    /// <summary>Who gets a mod. Null if that differs between its files.</summary>
-    public Sending? SendingOf(SyncMod mod) =>
-        mod.Paths.Select(SendingOf).Distinct().ToList() is [var one] ? one : null;
+    /// <summary>Who gets a mod. Null if that differs between its files, or if several groups have it.</summary>
+    public Sending? SendingOf(SyncMod mod) => GroupOf(mod) is null && mod.Paths.Any(IsGivenToGroups) ? null
+        : mod.Paths.Select(SendingOf).Distinct().ToList() is [var one] ? one : null;
 
     /// <summary>Why this page cannot change who gets a mod, or null.</summary>
     public string? SendingLock(SyncMod mod)
@@ -140,6 +143,8 @@ internal sealed class SyncConfig(string text)
         foreach (var path in mod.Paths)
         {
             if (Excluding(path).FirstOrDefault(e => !e.Own).Pattern is { } pattern) return $"“{pattern.Text}” under Never send holds it back.";
+            if (ForGroups(path).FirstOrDefault(only => !only.Pattern.Names(path)) is { Pattern: { } wide } only)
+                return $"“{wide.Text}” for the group {only.Group} covers it. Use Edit files for it.";
             if (Entries().Any(entry => entry.Path.Equals(path, StringComparison.OrdinalIgnoreCase) && !entry.IsSimple))
                 return "It has more settings in config.yaml. Use Edit files for it.";
         }
@@ -148,7 +153,7 @@ internal sealed class SyncConfig(string text)
 
     private bool IsOnHeadless(string path)
     {
-        if (Closest(path) is null) return false;
+        if (Closest(path) is null || IsForGroups(path)) return false;
         var taken = Patterns(HeadlessRemove);
         return !Excluding(path).Any(e => !taken.Any(t => t.Text.Trim().Equals(e.Pattern.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
             && !Patterns(HeadlessAdd).Any(p => p.Covers(path));
@@ -162,6 +167,7 @@ internal sealed class SyncConfig(string text)
         if (mod.BuiltIn) return "Headless clients need it.";
         var pattern = mod.Paths.SelectMany(path => Patterns(HeadlessAdd).Where(p => p.Covers(path) && !p.Names(path))).FirstOrDefault();
         if (pattern is not null) return $"“{pattern.Text}” under Not on headless holds it back.";
+        if (GroupOf(mod) is { } group) return $"Only {group} gets it.";
         // What is held back from everybody can only be given to headless clients by hand.
         return !IsOnHeadless(mod) && SendingOf(mod) is null or Sending.Never ? "It is not sent." : null;
     }
@@ -193,6 +199,7 @@ internal sealed class SyncConfig(string text)
         if (SendingLock(mod) is { } reason) throw new FileRefusedException($"{mod.Name}: {reason}");
         foreach (var path in mod.Paths)
         {
+            TakeFromGroups(path);
             if (SendingOf(path) == sending) continue;
             RemoveNamed(Exclusions, path);
             foreach (var entry in Entries().Where(e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase)))
@@ -237,6 +244,8 @@ internal sealed class SyncConfig(string text)
             throw new FileRefusedException($"{path} is already in the list.");
         if (Excluding(path).FirstOrDefault().Pattern is { } pattern)
             throw new FileRefusedException($"“{pattern.Text}” under Never send covers {path}. Remove that first.");
+        if (ForGroups(path).FirstOrDefault() is { Group: { } group })
+            throw new FileRefusedException($"{path} is only for the group {group}. Change that first.");
         if (SendingOf(path) == Sending.Everyone) throw new FileRefusedException($"{path} is already sent, with {Closest(path)!.Path}.");
         _yaml.Add(SyncPaths, YamlLists.Quoted(path));
     }

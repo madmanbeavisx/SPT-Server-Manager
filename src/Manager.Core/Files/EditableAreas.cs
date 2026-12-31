@@ -21,8 +21,12 @@ public interface IEditableArea
     void Changed(string path);
 }
 
-/// <summary>Server mods, also those added by hand. SPT reads their files when it starts.</summary>
-public sealed class ServerModArea(ManagerPaths paths) : IEditableArea
+/// <summary>
+/// Server mods, also those added by hand. SPT reads their files when it starts. NarcoNet's config.yaml also says who may
+/// have which client mod, which decides what is in the player pack.
+/// </summary>
+/// <param name="changed">Told when that file changes. The rest has nothing to do with players' files.</param>
+public sealed class ServerModArea(ManagerPaths paths, IModStore? store = null, IModsChanged? changed = null) : IEditableArea
 {
     public string Key => "server";
 
@@ -33,7 +37,10 @@ public sealed class ServerModArea(ManagerPaths paths) : IEditableArea
                 .Select(folder => new EditableFolder(Path.GetFileName(folder), Path.GetFileName(folder), folder))
                 .ToList();
 
-    public void Changed(string path) { }
+    public void Changed(string path)
+    {
+        if (path.Equals("config.yaml", StringComparison.OrdinalIgnoreCase) && store is not null) changed?.ModsChanged(store.Load());
+    }
 }
 
 /// <summary>Client mods. Players get a change with the next pack or from a sync mod.</summary>

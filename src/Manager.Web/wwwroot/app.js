@@ -109,6 +109,7 @@ function showSignIn() {
   if ($('confirm').open) $('confirm').close();
   if ($('picker').open) $('picker').close();
   if ($('client-dialog').open) $('client-dialog').close();
+  if ($('group-dialog').open) $('group-dialog').close();
   $('app').hidden = true;
   $('signin').hidden = false;
   $('password').focus();
@@ -569,9 +570,13 @@ const syncLists = {
 };
 const sendings = { everyone: 'Everyone', choice: 'Players choose', never: "Don't send" };
 
+let playerNames = new Map(); // By profile ID.
+let editedGroup = null; // The one in the dialog, or null for a new one.
+
 async function loadSync() {
   const number = ++syncNumber;
   const answer = await api('sync');
+  if (answer.hasGroups) await loadPlayerNames().catch(() => {}); // Without them the IDs are shown.
   if (number === syncNumber) showSync(answer);
 }
 
@@ -582,6 +587,8 @@ function showSync(answer) {
   $('sync-settings').hidden = !sync.mods;
   if (!sync.mods) return;
   const focus = document.activeElement?.dataset.key; // The rows are made anew.
+  $('sync-group-part').hidden = !sync.hasGroups;
+  $('sync-groups').replaceChildren(...sync.groups.map(groupRow));
   $('sync-mods').replaceChildren(...sync.mods.map(syncRow));
   for (const list of Object.keys(syncLists)) {
     $(`sync-${list}-count`).textContent = `(${sync[list].length})`;
@@ -612,9 +619,13 @@ function syncRow(mod) {
   select.setAttribute('aria-label', `Who gets ${mod.name}`);
   if (!mod.sending) select.append(new Option('Only partly sent', ''));
   select.append(...Object.entries(sendings).map(([value, text]) => new Option(text, value)));
-  select.value = mod.sending ?? '';
+  if (sync.hasGroups) select.append(...sync.groups.map(({ name }) => new Option(`Only ${name}`, 'group ' + name))); // No other value has a space.
+  select.value = mod.group ? 'group ' + mod.group : mod.sending ?? '';
   control(select, 'sending ' + mod.id, mod.sendingLock);
-  select.addEventListener('change', () => changeSync({ action: 'sending', mod: mod.id, value: select.value }));
+  select.addEventListener('change', () => changeSync({
+    action: 'sending', mod: mod.id,
+    ...select.value.startsWith('group ') ? { value: 'group', group: select.value.slice(6) } : { value: select.value },
+  }));
 
   const box = el('input');
   box.type = 'checkbox';
@@ -625,6 +636,73 @@ function syncRow(mod) {
   label.append(box, 'On headless', el('span', ` for ${mod.name}`, 'unseen'));
   item.append(about, select, label);
   return item;
+}
+
+// ---- Groups ----
+
+async function loadPlayerNames() {
+  playerNames = new Map((await api('sync/players')).map(player => [player.id, player.name]));
+}
+
+const playerName = id => playerNames.get(id.toLowerCase()) ?? id;
+
+function groupRow(group) {
+  const item = el('li');
+  const about = el('div', '', 'about');
+  const who = [group.fikaAdmins && 'Fika admins', ...group.members.map(playerName)].filter(Boolean);
+  about.append(el('span', group.name, 'name'), el('p', who.join(', '), 'muted'));
+  const edit = button('Change', `Change the group ${group.name}`, () => openGroup(group));
+  edit.dataset.key = 'group ' + group.name;
+  const buttons = el('div', '', 'buttons');
+  buttons.append(edit, button('Delete', `Delete the group ${group.name}`, async () => {
+    if (!confirm(`Delete the group ${group.name}? Its players then get the same as everyone.`)) return;
+    if (await changeSync({ action: 'remove-group', name: group.name })) $('sync-group-add').focus();
+  }));
+  item.append(about, buttons);
+  return item;
+}
+
+function openGroup(group) {
+  editedGroup = group;
+  setText('group-title', group ? `Who is in ${group.name}?` : 'Add a group');
+  setText('group-error', '');
+  $('group-name-row').hidden = Boolean(group);
+  $('group-name').value = group?.name ?? '';
+  $('group-admins').checked = group?.fikaAdmins ?? false;
+  showGroupPlayers(group?.members ?? []);
+  $('group-dialog').showModal();
+  // Somebody may have joined since the page was loaded.
+  loadPlayerNames().then(() => { if (editedGroup === group) showGroupPlayers(groupMembers()); }, error => setText('group-error', error.message));
+}
+
+const groupMembers = () => [...$('group-players').querySelectorAll('input:checked')].map(box => box.value);
+
+function showGroupPlayers(members) {
+  const focus = $('group-players').contains(document.activeElement) ? document.activeElement.value : null;
+  const chosen = new Set(members.map(id => id.toLowerCase()));
+  const ids = [...new Set([...playerNames.keys(), ...chosen])];
+  $('group-players').replaceChildren(...(ids.length ? ids.map(id => {
+    const item = el('li');
+    const label = el('label', '', 'tick');
+    const box = el('input');
+    box.type = 'checkbox';
+    box.value = id;
+    box.checked = chosen.has(id);
+    label.append(box, el('span', playerName(id)));
+    item.append(label);
+    return item;
+  }) : [el('li', 'Nobody has a profile on this server yet.', 'muted')]));
+  if (focus) $('group-players').querySelector(`[value="${CSS.escape(focus)}"]`)?.focus();
+}
+
+async function saveGroup(event) {
+  event.preventDefault();
+  setText('group-error', '');
+  const name = editedGroup?.name ?? $('group-name').value.trim();
+  const saved = await changeSync({ action: editedGroup ? 'change-group' : 'add-group', name, fikaAdmins: $('group-admins').checked, members: groupMembers() }, 'group-error');
+  if (!saved) return;
+  $('group-dialog').close();
+  document.querySelector(`[data-key="${CSS.escape('group ' + name)}"]`)?.focus();
 }
 
 function control(node, key, lock) {
@@ -645,7 +723,8 @@ async function changeSync(change, errorId = 'sync-error', action = 'change') {
     showSync(answer);
     const note = action === 'undo' ? 'The last change is undone.' : 'Saved.';
     const running = status?.state === 'running';
-    setText('sync-note', running ? note : `${note} SPT uses it when it starts.`);
+    const until = change.value === 'group' && running ? ' Until SPT restarts, everyone still gets a mod that you gave to a group.' : '';
+    setText('sync-note', running ? note + until : `${note} SPT uses it when it starts.`);
     $('sync-restart').hidden = !running;
     return true;
   } catch (error) {
@@ -935,6 +1014,9 @@ $('file-restart-now').addEventListener('click', () => {
   $('restart').click();
 });
 for (const node of document.querySelectorAll('[data-add]')) node.addEventListener('click', () => openPicker(node.dataset.add));
+$('sync-group-add').addEventListener('click', () => openGroup(null));
+$('group-form').addEventListener('submit', saveGroup);
+$('group-cancel').addEventListener('click', () => $('group-dialog').close());
 $('sync-undo').addEventListener('click', () => changeSync({}, 'sync-error', 'undo'));
 $('sync-restart-now').addEventListener('click', () => $('restart').click());
 $('restart').addEventListener('click', () => {

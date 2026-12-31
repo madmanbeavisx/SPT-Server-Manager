@@ -93,7 +93,7 @@ code { font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; 
 #file-name { overflow-wrap: anywhere; }
 #file-text { display: block; width: 100%; height: 26rem; resize: vertical; margin-bottom: .75rem; padding: .6rem; border: 1px solid var(--muted); border-radius: 6px; background: var(--page); color: var(--text); font: .85rem/1.45 ui-monospace, Consolas, monospace; tab-size: 4; }
 #log { margin: 0; height: 60vh; overflow: auto; font: .8rem/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-#sync-mods > li { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--line); }
+#sync-mods > li, #sync-groups > li { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--line); }
 #sync-mods select { width: auto; }
 #sync-mods label, #picker-files label { display: inline-flex; gap: .4rem; align-items: center; min-width: 0; }
 #sync .body > p, #sync details { margin: 0 0 .75rem; }
@@ -215,6 +215,27 @@ textarea { display: block; width: 100%; resize: vertical; padding: .5rem .6rem; 
 #client-dialog-list li { padding: .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #client-dialog-list li p { margin: 0; font-size: .9rem; }
 #client-dialog .error:not(:empty) { margin-bottom: .75rem; }
+#client-open label { font-weight: 600; }
+#client-whole label { font-weight: 400; }
+#client-group, #client-menu-row, #client-rule-row { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; }
+#client-group select, #client-menu-row select, #client-rule-row select { flex: 0 1 14rem; width: auto; }
+#client-menu-row, #client-rule-row { margin-bottom: .75rem; }
+#client-menu-row p, #client-rule-row p { flex: 1 0 100%; margin: 0; font-size: .9rem; }
+.client-about .client-personal { color: var(--wait); }
+.client-more > * { flex-basis: 10.5rem; }
+.client-fields .client-everyone { flex: 1 0 100%; margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+#client-blocked button { margin: 0; }
+/* Groups. */
+#sync-group-part { margin-bottom: .75rem; }
+#sync-group-part h3 { margin: 0 0 .25rem; font-size: 1rem; }
+#sync-groups { margin-bottom: .5rem; }
+#sync-group-part > button { margin-bottom: .75rem; }
+#group-form { display: grid; gap: .75rem; }
+#group-form p { margin: 0; font-size: .9rem; }
+#group-form fieldset { min-width: 0; margin: 0; padding: .25rem .75rem; border: 1px solid var(--line); border-radius: 6px; }
+#group-players { list-style: none; max-height: 14rem; margin: 0; padding: 0; overflow: auto; }
+.tick { display: inline-flex; gap: .5rem; align-items: center; min-height: 2.25rem; min-width: 0; }
+.tick span { min-width: 0; overflow-wrap: anywhere; }
 /* The setup page of the version without Docker. */
 #setup { max-width: 38rem; margin: 0 auto; padding: 2rem 1rem; }
 #setup h1 { margin-bottom: 1rem; }

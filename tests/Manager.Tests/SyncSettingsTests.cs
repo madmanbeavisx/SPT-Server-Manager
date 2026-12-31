@@ -248,4 +248,24 @@ public sealed class SyncSettingsTests : IDisposable
         Write(Path.Combine(_paths.UserMods, "renamed", "config.yaml"));
         Assert.Equal(new SyncInstall("renamed", "config.yaml"), _settings.Find());
     }
+
+    [Fact]
+    public void Reads_the_product_version()
+    {
+        NarcoNetDll.Put(Path.Combine(_paths.UserMods, "NarcoNet-Server"));
+        Write(Path.Combine(_paths.UserMods, "NarcoNet-Server", "config.yaml"));
+        Assert.Equal(new SyncInstall("NarcoNet-Server", "config.yaml", new Version(2, 2, 0)), _settings.Find());
+        NarcoNetDll.Put(Path.Combine(_paths.UserMods, "NarcoNet-Server"), "2.1.0"); // As after an update.
+        Assert.Equal(new Version(2, 1, 0), _settings.Find()!.Version);
+    }
+
+    [Theory]
+    [InlineData("2.1.9", "config.yaml", false)]
+    [InlineData("2.2.0", "config.yaml", true)]
+    [InlineData("3.0.0", "config.yaml", true)]
+    [InlineData(null, "config.yaml", false)]
+    [InlineData("2.2.0", "config.jsonc", false)]
+    [InlineData("2.2.0", null, false)] // SPT has not run with it yet.
+    public void Groups_need_2_2_0(string? version, string? file, bool possible) =>
+        Assert.Equal(possible, new SyncInstall("x", file, version is null ? null : Version.Parse(version)).HasGroups);
 }

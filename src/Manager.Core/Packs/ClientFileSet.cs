@@ -6,7 +6,17 @@ namespace Manager.Core.Packs;
 /// <summary>A file for players that is not from an installed mod.</summary>
 /// <param name="Path">Starts with BepInEx.</param>
 /// <param name="Source">Where it is on the server.</param>
-public sealed record ExtraClientFile(string Path, string Source);
+public sealed record ExtraClientFile(string Path, string Source, PackUse Pack = PackUse.Always);
+
+/// <summary>Whether a file is in the player pack. Sync mods get all of them.</summary>
+public enum PackUse
+{
+    Always,
+
+    /// <summary>Only if a mod has a file of its own there, which it replaces.</summary>
+    InPlaceOfAMod,
+    Never,
+}
 
 /// <summary>Files that players get besides those of the installed mods.</summary>
 public interface IClientExtras
@@ -18,8 +28,8 @@ public interface IClientExtras
 }
 
 /// <summary>
-/// The one list of what players get, for the pack and for sync mods, so that the two cannot differ. An extra file
-/// takes the place of a mod's file with the same path.
+/// The one list of what players get, for the pack and for sync mods, so that the two only differ in what is not for
+/// everyone. An extra file takes the place of a mod's file with the same path.
 /// </summary>
 internal sealed class ClientFileSet
 {
@@ -27,15 +37,23 @@ internal sealed class ClientFileSet
     private readonly List<(InstalledMod Mod, string Path)> _ofMods;
     private readonly IReadOnlyList<ExtraClientFile> _extras;
 
-    public ClientFileSet(ManagerPaths paths, IReadOnlyList<InstalledMod> mods, IClientExtras? extras)
+    /// <param name="forGroups">For the pack: the files that some players may not have. Null for all files.</param>
+    public ClientFileSet(ManagerPaths paths, IReadOnlyList<InstalledMod> mods, IClientExtras? extras, Func<string, bool>? forGroups = null)
     {
         _paths = paths;
         _extras = extras?.Files() ?? [];
+        if (forGroups is not null)
+        {
+            var ofMods = mods.SelectMany(mod => mod.ClientFiles).Select(file => file.Path.Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _extras = _extras.Where(file => !forGroups(file.Path)
+                && (file.Pack == PackUse.Always || file.Pack == PackUse.InPlaceOfAMod && ofMods.Contains(file.Path))).ToList();
+        }
         var replaced = _extras.Select(file => file.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _ofMods = mods.SelectMany(mod => mod.ClientFiles, (mod, file) => (mod, file.Path))
-            .Where(file => !replaced.Contains(file.Path.Replace('\\', '/'))).ToList();
+            .Where(file => file.Path.Replace('\\', '/') is var path && !replaced.Contains(path) && forGroups?.Invoke(path) != true).ToList();
         Paths = [.. _ofMods.Select(file => file.Path), .. _extras.Select(file => file.Path)];
-        Names = [.. mods.Where(mod => mod.ClientFiles.Count > 0).Select(mod => $"{mod.Name} {mod.Version}"),
+        // A mod that is only for a group is not named either.
+        Names = [.. mods.Where(mod => mod.ClientFiles.Count > 0 && (forGroups is null || !mod.ClientFiles.All(file => forGroups(file.Path.Replace('\\', '/'))))).Select(mod => $"{mod.Name} {mod.Version}"),
             .. _extras.Count > 0 ? [extras!.Name] : Array.Empty<string>()];
     }
 

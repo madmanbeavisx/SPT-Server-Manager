@@ -17,7 +17,9 @@ public static class SettingRules
     /// <summary>
     /// Whether our plugin has to put this file in place, because sync mods do not send the folder it belongs in.
     /// </summary>
-    public static bool IsCopiedInGame(ClientFileState file) => file is { Whole: true, Send: true } && file.Path.StartsWith(Config);
+    public static bool IsCopiedInGame(ClientFileState file) => file is { Whole: true, File: NarcoNet.FileRule.Always } && IsInConfig(file);
+
+    public static bool IsInConfig(ClientFileState file) => file.Path.StartsWith(Config);
 
     public static string InConfig(ClientFileState file) => file.Path[Config.Length..];
 

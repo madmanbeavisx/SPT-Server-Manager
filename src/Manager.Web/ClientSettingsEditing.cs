@@ -1,16 +1,30 @@
 using Manager.Core.ClientSettings;
 using Manager.Core.Files;
 using Manager.Core.Mods;
+using Manager.Core.NarcoNet;
 using ServerSettings.Shared;
+using FileRule = Manager.Core.NarcoNet.FileRule;
 
 namespace Manager.Web;
 
 /// <summary>A value typed for a setting.</summary>
 internal sealed record SettingValue(string Section, string Key, string Value);
 
+/// <summary>A choice for the F12 menu. Without one, what is known stays.</summary>
+internal readonly record struct MenuChange(bool IsChosen, MenuChoice? Menu = null)
+{
+    public MenuChoice? Over(MenuChoice? known) => IsChosen ? Menu : known;
+}
+
+/// <param name="Choice">Null for a group that gets the same as everyone.</param>
+internal sealed record ChosenSetting(string Section, string Key, Choice? Choice, MenuChange Menu);
+
 /// <summary>What is changed about a file.</summary>
-/// <param name="Values">Are put into the text first.</param>
-internal sealed record SettingsChange(string Text, IReadOnlyList<SettingValue> Values, IReadOnlyList<SettingChoice> Choices, bool Send);
+/// <param name="Values">Are put into the text first. With a group they are the group's own.</param>
+/// <param name="File">How a whole file is sent. Null for what <paramref name="Send"/> says, or the same as everyone.</param>
+/// <param name="Group">Null for everyone.</param>
+internal sealed record SettingsChange(string Text, IReadOnlyList<SettingValue> Values, IReadOnlyList<ChosenSetting> Choices, bool Send,
+    MenuChange Menu = default, FileRule? File = null, string? Group = null);
 
 internal sealed record SettingMistake(string Section, string Key, string Message);
 
@@ -23,17 +37,31 @@ internal sealed record IncomingFile(string Path, bool IsNew, IReadOnlyList<strin
 internal sealed record IncomingSettings(Guid Id, IReadOnlyList<IncomingFile> Files);
 
 /// <param name="Installed">Whether the manager has installed the mod.</param>
-internal sealed record ClientFileRow(string Path, string Mod, bool Installed, bool Whole, int Must, int Start, bool Send);
+/// <param name="Groups">The groups for which something is different.</param>
+internal sealed record ClientFileRow(string Path, string Mod, bool Installed, bool Whole, int Must, int Start, bool Send,
+    string File, IReadOnlyList<string> Groups);
 
 /// <param name="NarcoNet">Whether it is installed.</param>
 /// <param name="Warning">Why players would not get the settings, or null.</param>
-internal sealed record ClientSettingsView(IReadOnlyList<ClientFileRow> Files, IReadOnlyList<string> Folders, bool NarcoNet, string? Warning);
+/// <param name="Groups">The names of NarcoNet's groups.</param>
+/// <param name="NarcoNetState">
+/// none, old, waiting (for the first start of SPT), ready, ours or blocked, which is a settings.yaml written by hand.
+/// </param>
+internal sealed record ClientSettingsView(IReadOnlyList<ClientFileRow> Files, IReadOnlyList<string> Folders, bool NarcoNet, string? Warning,
+    IReadOnlyList<string> Groups, string NarcoNetState);
 
 /// <summary>Editing the settings of client mods for all players.</summary>
 internal interface IClientSettingsEditing
 {
     ClientSettingsView List();
     ClientFileState Read(string path);
+
+    /// <summary>The names of NarcoNet's groups. Empty if it does not know any.</summary>
+    IReadOnlyList<string> Groups();
+
+    /// <summary>The group as NarcoNet spells it. Refuses one that is not there.</summary>
+    string Group(string name);
+
     SettingsPreview Preview(string path, string text, IReadOnlyList<SettingValue> values);
 
     /// <param name="folder">Where a single file belongs. Not needed for .cfg files and archives.</param>
@@ -44,7 +72,12 @@ internal interface IClientSettingsEditing
     Task<string?> TakeAsync(Guid id);
 
     Task<(ClientFileState File, string? Trouble)> SaveAsync(string path, string version, SettingsChange change);
-    Task<(ClientFileState File, string? Trouble)> AgainAsync(string path, string version, string section, string key);
+    Task<(ClientFileState File, string? Trouble)> AgainAsync(string path, string version, string? section, string? key, string? group);
+
+    /// <summary>Puts the choices in place of a settings.yaml that was written by hand.</summary>
+    /// <returns>The name of the file in which the old text is kept, or null if there was nothing to replace.</returns>
+    Task<(string? Kept, string? Trouble)> ReplaceHandWrittenAsync();
+
     Task<(ClientFileState File, string? Trouble)> UndoAsync(string path, string version);
     Task<string?> RemoveAsync(string path, string version);
 }
@@ -52,7 +85,7 @@ internal interface IClientSettingsEditing
 /// <summary>Every change also makes the player pack and the files for sync mods again. SPT does not need to restart.</summary>
 internal sealed class ClientSettingsEditing(
     ClientSettingsStore store, SettingsUpload uploads, UploadFolder folder, IModStore mods, IModsChanged changed, FileWrites writes,
-    ISyncEditing sync) : IClientSettingsEditing
+    ISyncEditing sync, SyncSettings narcoNet, NarcoNetSettingsFile settingsFile, ServerSettingsFiles sent) : IClientSettingsEditing
 {
     private const string Config = "BepInEx/config";
 
@@ -68,10 +101,37 @@ internal sealed class ClientSettingsEditing(
             var (name, isInstalled) = ClientModNames.Of(file.Path, file.Text, installed);
             var chosen = SettingRules.Of([file]).Settings;
             return new ClientFileRow(file.Path, name, isInstalled, file.Whole,
-                chosen.Count(rule => rule.Always), chosen.Count(rule => !rule.Always), file.Send);
+                chosen.Count(rule => rule.Always), chosen.Count(rule => !rule.Always), file.Send,
+                file.File.ToString().ToLowerInvariant(), file.Groups?.Keys.Order(StringComparer.OrdinalIgnoreCase).ToList() ?? []);
         }).ToList();
-        return new(files, ClientModNames.Folders(installed), sync.IsInstalled, Warning(all));
+        var state = State();
+        return new(files, ClientModNames.Folders(installed), sync.IsInstalled, Warning(all, state), Groups(), state);
     }
+
+    private string State() => narcoNet.Find() is not { } install ? "none"
+        : install.ConfigFile is null && install.Version >= SyncInstall.WithGroups ? "waiting"
+        : settingsFile.State switch
+        {
+            NarcoNetFileState.NotWritten => "ready",
+            NarcoNetFileState.Ours => "ours",
+            NarcoNetFileState.Blocked => "blocked",
+            _ => "old",
+        };
+
+    public IReadOnlyList<string> Groups()
+    {
+        try
+        {
+            return settingsFile.Config.IsThere ? settingsFile.Config.Groups() : [];
+        }
+        catch (FileRefusedException)
+        {
+            return []; // The NarcoNet tab says what is wrong with config.yaml.
+        }
+    }
+
+    public string Group(string name) => Groups().FirstOrDefault(group => group.Equals(name, StringComparison.OrdinalIgnoreCase))
+        ?? throw new FileRefusedException($"There is no group {name}. Groups are made on the NarcoNet tab and need NarcoNet {SyncInstall.WithGroups}.");
 
     public ClientFileState Read(string path) => store.Read(path);
 
@@ -123,12 +183,51 @@ internal sealed class ClientSettingsEditing(
         return Resend();
     });
 
-    public Task<(ClientFileState File, string? Trouble)> SaveAsync(string path, string version, SettingsChange change) => ChangeAsync(() =>
-        store.Save(path, version, Put(change.Text, change.Values, mistake =>
-            throw new FileRefusedException($"{mistake.Section}, \"{mistake.Key}\": {mistake.Message} Nothing was saved.")), change.Choices, change.Send));
+    public Task<(ClientFileState File, string? Trouble)> SaveAsync(string path, string version, SettingsChange change) =>
+        ChangeAsync(() => change.Group is { } group ? SaveGroup(path, version, change, group) : SaveEveryone(path, version, change));
 
-    public Task<(ClientFileState File, string? Trouble)> AgainAsync(string path, string version, string section, string key) =>
-        ChangeAsync(() => store.Again(path, version, section, key));
+    private ClientFileState SaveEveryone(string path, string version, SettingsChange change)
+    {
+        var old = store.Read(path);
+        var known = old.Choices.ToDictionary(choice => (choice.Section, choice.Key), choice => choice.Menu);
+        var choices = change.Choices.Select(choice => new SettingChoice(choice.Section, choice.Key, choice.Choice ?? Choice.Own, 0,
+            choice.Menu.Over(known.GetValueOrDefault((choice.Section, choice.Key))))).ToList();
+        return store.Save(path, version, Put(change.Text, change.Values, mistake =>
+                throw new FileRefusedException($"{mistake.Section}, \"{mistake.Key}\": {mistake.Message} Nothing was saved.")),
+            choices, change.Send, change.Menu.Over(old.Menu), change.File);
+    }
+
+    private ClientFileState SaveGroup(string path, string version, SettingsChange change, string group)
+    {
+        var old = store.Read(path);
+        var isEmpty = change is { Choices: [], File: null, Menu: { IsChosen: true, Menu: null } };
+        // What was chosen for a group that is gone can only be forgotten.
+        if (!isEmpty || old.For(group) is null) group = Group(group);
+        if (change.Text.ReplaceLineEndings("\n") != old.Text.ReplaceLineEndings("\n"))
+            throw new FileRefusedException("The text of the file is the same for all groups. Change it for everyone. Nothing was saved.");
+
+        var known = old.For(group)?.Settings.ToDictionary(setting => (setting.Section, setting.Key)) ?? [];
+        var typed = change.Values.ToDictionary(value => (value.Section, value.Key), value => value.Value);
+        var everyone = old.Whole ? [] : new CfgText(old.Text).Entries.ToDictionary(entry => (entry.Section, entry.Key), entry => entry.Value);
+        var settings = change.Choices.Select(choice =>
+        {
+            var key = (choice.Section, choice.Key);
+            var before = known.GetValueOrDefault(key);
+            var value = typed.GetValueOrDefault(key) ?? before?.Value ?? everyone.GetValueOrDefault(key);
+            return new GroupSetting(choice.Section, choice.Key, choice.Choice, value, 0, choice.Menu.Over(before?.Menu));
+        }).ToList();
+        return store.SaveGroup(path, version, group, new(settings, change.Menu.Over(old.For(group)?.Menu), change.File));
+    }
+
+    public Task<(ClientFileState File, string? Trouble)> AgainAsync(string path, string version, string? section, string? key, string? group) =>
+        ChangeAsync(() =>
+        {
+            if (group is not null) group = Group(group);
+            return section is null && key is null ? store.FileAgain(path, version, group) : store.Again(path, version, section ?? "", key ?? "", group);
+        });
+
+    public Task<(string? Kept, string? Trouble)> ReplaceHandWrittenAsync() => writes.RunAsync(() =>
+        (Path.GetFileName(settingsFile.ReplaceHandWritten()), Resend()));
 
     public Task<(ClientFileState File, string? Trouble)> UndoAsync(string path, string version) => ChangeAsync(() => store.Undo(path, version));
 
@@ -182,11 +281,20 @@ internal sealed class ClientSettingsEditing(
 
     private static List<string> NamesOf(string text) => new CfgText(text).Entries.Select(e => $"{e.Section}: {e.Key}").ToList();
 
-    private string? Warning(IReadOnlyList<ClientFileState> all)
+    private string? Warning(IReadOnlyList<ClientFileState> all, string state)
     {
-        var held = ServerSettingsFiles.Needed.Concat(all.Where(file => file is { Whole: true, Send: true }).Select(ServerSettingsFiles.SentAs))
-            .Where(path => !sync.Sends(path)).ToList();
-        return held.Count == 0 ? null
-            : $"NarcoNet is not set to send everything here to every player. It holds back: {string.Join(", ", held)}. Change that on the NarcoNet tab.";
+        var held = sent.Needed.Concat(all.Where(file => file is { Whole: true, Send: true }).Select(sent.SentAs)).Where(path => !sync.Sends(path)).ToList();
+        string?[] warnings =
+        [
+            held.Count == 0 ? null
+                : $"NarcoNet is not set to send everything here to every player. It holds back: {string.Join(", ", held)}. Change that on the NarcoNet tab.",
+            state is "ready" or "ours" || !all.Any(NeedsNarcoNet) ? null
+                : $"Choices for groups, for F12 and “First time only” need NarcoNet {SyncInstall.WithGroups} with the settings from here. At the moment they do not count.",
+        ];
+        return warnings.Any(warning => warning is not null) ? string.Join(' ', warnings.OfType<string>()) : null;
     }
+
+    /// <summary>Whether something is chosen that Server Settings cannot do.</summary>
+    private static bool NeedsNarcoNet(ClientFileState file) =>
+        file.Groups is not null || file.Menu is not null || file.File == FileRule.Once || file.Choices.Any(choice => choice.Menu is not null);
 }

@@ -4,6 +4,8 @@
 //   docker build --build-arg SPT_IMAGE=<SPT's image in docker/Dockerfile> -o artifacts/smoke-mods tests/container/crash-mod
 //   node tests/standalone/smoke.mjs <download for this system> artifacts/smoke-mods/late.dll
 //
+// With NARCONET_ZIP=<NarcoNet 2.2.0 or newer> it also tries the settings that NarcoNet sends itself.
+//
 // It downloads SPT (0.7 GB) and needs 4 GB of space and the port 6969. Everything is in a new folder in the system's
 // folder for temporary files, and only that is deleted at the end.
 import { spawn, spawnSync } from 'node:child_process';
@@ -215,6 +217,19 @@ async function run() {
   const pack = Buffer.from(await (await send('GET', `/pack/${after.packCode}`)).arrayBuffer());
   check('the player pack has the client settings', sent.trouble === null && ['plugins/ServerSettings/rules.json',
     'plugins/ServerSettings/ServerSettings.dll', 'patchers/ServerSettings/ServerSettings.Patcher.dll'].every(path => pack.includes(`BepInEx/${path}`)), sent.trouble);
+
+  if (process.env.NARCONET_ZIP) {
+    const planned = await (await fetch(`http://127.0.0.1:${web}/api/upload?name=NarcoNet.zip`, {
+      method: 'POST', body: await readFile(process.env.NARCONET_ZIP), headers: { cookie, 'X-Manager': '1', 'Content-Type': 'application/octet-stream' },
+    })).json();
+    await api('POST', '/api/apply', { planId: planned.id });
+    const withNarcoNet = await waitUntil('running', 300 * seconds);
+    const settings = await readFile(join(user, 'mods', 'NarcoNet-Server', 'settings.yaml'), 'utf8').catch(e => e.message);
+    check('NarcoNet has the chosen setting', !withNarcoNet.lastError && settings.includes('"Shared"'), withNarcoNet.lastError ?? settings);
+    const newPack = Buffer.from(await (await send('GET', `/pack/${withNarcoNet.packCode}`)).arrayBuffer());
+    check('the player pack has NarcoNet in place of Server Settings',
+      newPack.includes('BepInEx/plugins/MadManBeavis-NarcoNet/') && !newPack.includes('/ServerSettings/'));
+  } else console.log('      Skipped: settings through NarcoNet. Set NARCONET_ZIP to the zip of NarcoNet 2.2.0.');
 
   check('SPT makes a profile', await registerProfile() === 200);
   await waitFor('SPT saves the new profile', 60 * seconds, async () => (await profiles()).length > 0);

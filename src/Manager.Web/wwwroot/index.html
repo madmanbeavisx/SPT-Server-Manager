@@ -159,8 +159,13 @@
         <p id="client-files-error" class="error" role="alert"></p>
         <p id="client-files-note" class="muted" role="status"></p>
         <p id="client-warning" class="warn"></p>
+        <div id="client-blocked" class="notice" hidden>
+          <p>NarcoNet's settings.yaml was written by hand, so the choices here do not reach NarcoNet.</p>
+          <button id="client-replace" type="button" data-change>Replace it with the choices here</button>
+        </div>
         <p id="client-empty" hidden>There are no files yet. Start the game once with the mod, set it up as you like it, then take its file from <code>BepInEx/config</code> in your own game.</p>
         <ul id="client-list"></ul>
+        <p id="client-new-pack" class="muted" hidden>NarcoNet sets the settings now. Each player has to install the player pack once more to get NarcoNet 2.2.0. Before that they get none of this.</p>
         <p class="muted">This keeps settings the same among friends. It does not stop cheating.</p>
       </section>
       </div>
@@ -179,12 +184,27 @@
           <p id="client-unsaved" class="warn" role="status"></p>
           <p id="client-error" class="error" role="alert"></p>
           <p id="client-note" class="muted" role="status"></p>
+          <p id="client-group" hidden>
+            <label for="client-for">For</label>
+            <select id="client-for"></select>
+          </p>
+          <div id="client-gone-groups" hidden>
+            <p class="muted">These groups do not exist any more. Nobody gets what was chosen for them.</p>
+            <ul id="client-gone-groups-list" class="paths"></ul>
+          </div>
           <div id="client-views" class="buttons" role="group" aria-label="View">
             <button id="client-as-settings" type="button">Settings</button>
             <button id="client-as-text" type="button">Text</button>
           </div>
           <div id="client-settings-view">
+            <p id="client-group-help" class="muted" hidden>Choose only what is different for this group. The rest stays the same as for everyone.</p>
             <p class="muted"><b>Must match</b> is put back whenever a player changes it. <b>Starting value</b> is set once, then players can change it. <b>Player's own</b> is not sent.</p>
+            <div id="client-menu-row" hidden>
+              <label for="client-menu">This mod in F12</label>
+              <select id="client-menu" aria-describedby="client-menu-hint"></select>
+              <p id="client-menu-hint" class="muted">F12 opens the mod settings in the game. <b>Automatic</b> greys out what must match. Hiding a setting does not protect the player's file.</p>
+            </div>
+            <p id="client-personal-row" hidden><button id="client-personal" type="button"></button></p>
             <div id="client-tools" class="row">
               <input id="client-search" type="search" aria-label="Search the settings" placeholder="Search the settings" autocomplete="off">
               <select id="client-all" aria-label="Set all shown settings to">
@@ -204,6 +224,12 @@
           </div>
           <div id="client-text-view" hidden>
             <p id="client-whole"><label><input id="client-send" type="checkbox"> <span id="client-send-text"></span></label></p>
+            <div id="client-rule-row" hidden>
+              <label for="client-rule">What players get</label>
+              <select id="client-rule" aria-describedby="client-rule-hint"></select>
+              <p id="client-rule-hint" class="muted"></p>
+              <button id="client-file-again" type="button" class="quiet" data-change>Give it again</button>
+            </div>
             <textarea id="client-text" aria-labelledby="client-name" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
           </div>
         </div>
@@ -263,6 +289,14 @@
         <p id="sync-note" class="muted" role="status"></p>
         <p id="sync-restart" hidden>SPT uses this after a restart, which ends any raid that is running. <button id="sync-restart-now" type="button">Restart SPT</button></p>
         <div id="sync-settings">
+          <div id="sync-group-part" hidden>
+            <h3>Groups</h3>
+            <p class="muted">Players who get other mods and settings than the rest, such as admins. If somebody is in several, the first one counts.</p>
+            <ul id="sync-groups"></ul>
+            <button id="sync-group-add" type="button" data-change>Add a group</button>
+            <p class="muted">A profile ID is not a password. This keeps mods away from ordinary players, but not from somebody who forges requests.</p>
+            <h3>Mods</h3>
+          </div>
           <ul id="sync-mods"></ul>
           <details>
             <summary>Also send <span id="sync-send-count" class="muted"></span></summary>
@@ -375,6 +409,26 @@
     <button id="client-dialog-yes" type="button" class="main"></button>
     <button id="client-dialog-no" type="button">Cancel</button>
   </div>
+</dialog>
+<dialog id="group-dialog" aria-labelledby="group-title">
+  <form id="group-form">
+    <h2 id="group-title"></h2>
+    <div id="group-name-row">
+      <label for="group-name">Name</label>
+      <input id="group-name" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="group-name-hint">
+      <p id="group-name-hint" class="muted">Letters, digits, - and _.</p>
+    </div>
+    <label class="tick"><input id="group-admins" type="checkbox"> Everyone in Fika's list of admins</label>
+    <fieldset>
+      <legend>Players</legend>
+      <ul id="group-players"></ul>
+    </fieldset>
+    <p id="group-error" class="error" role="alert"></p>
+    <div class="buttons">
+      <button id="group-save" class="main" data-change>Save</button>
+      <button id="group-cancel" type="button">Cancel</button>
+    </div>
+  </form>
 </dialog>
 <dialog id="picker" aria-labelledby="picker-title">
   <h2 id="picker-title"></h2>

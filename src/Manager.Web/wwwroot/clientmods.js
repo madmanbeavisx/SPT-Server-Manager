@@ -5,6 +5,9 @@
 // Uses $, el, api, setText and status from app.js, which is loaded later.
 const clientMods = (() => {
   const choiceNames = { own: "Player's own", start: 'Starting value', must: 'Must match' };
+  const menuNames = { auto: 'Automatic', shown: 'Shown', greyed: 'Greyed out', hidden: 'Hidden' };
+  const ruleNames = { own: "Player's own", once: 'First time only', always: 'Always match' };
+  const same = 'Same as everyone';
   const largest = 32 * 1024 ** 2;
 
   let view = null; // The files, the folders for loose ones, and whether NarcoNet sends them.
@@ -12,7 +15,9 @@ const clientMods = (() => {
   let settings = []; // Of the draft.
   let draft = ''; // The text without what is in "values".
   let values = new Map(); // By setting: what was typed since the draft was read.
-  let choices = new Map(); // By setting: own, start or must.
+  let choices = new Map(); // By setting: own, start or must, and for a group also same.
+  let menus = new Map(); // By setting: how it looks in F12.
+  let group = ''; // The one whose choices are shown. Empty for everyone.
   let asText = false;
   let mistakes = new Map(); // By setting.
   let number = 0; // Of the newest question about the open file, so that late answers are ignored.
@@ -25,21 +30,32 @@ const clientMods = (() => {
   const plain = text => text.replace(/\r\n?/g, '\n'); // As browsers keep it.
   const nameOf = path => path.slice(path.lastIndexOf('/') + 1);
   const valueOf = setting => values.get(idOf(setting)) ?? setting.value;
-  const choiceOf = setting => choices.get(idOf(setting)) ?? 'own';
+  const noChoice = () => (group ? 'same' : 'own');
+  const noMenu = () => (group ? 'same' : 'auto');
+  const choiceOf = setting => choices.get(idOf(setting)) ?? noChoice();
+  const menuOf = setting => menus.get(idOf(setting)) ?? noMenu();
+  const hasValue = choice => choice === 'start' || choice === 'must';
+  // Whether this NarcoNet knows groups, F12 and files that are sent once.
+  const canMore = () => ['ready', 'ours', 'blocked'].includes(view?.narcoNetState);
+  const namesFor = (names, blank) => (group ? [['same', same], ...Object.entries(names).filter(([name]) => name !== blank)] : Object.entries(names));
   const textNow = () => (asText ? $('client-text').value : draft);
-  const chosen = () => [...choices].filter(([, choice]) => choice !== 'own').map(([id, choice]) => {
+  const chosen = () => [...new Set([...choices.keys(), ...menus.keys()])].map(id => {
     const [section, key] = JSON.parse(id);
-    return { section, key, choice };
-  });
-  const picture = list => JSON.stringify(list.map(({ section, key, choice }) => [section, key, choice]).sort());
-  const typed = () => [...values].map(([id, value]) => {
+    return { section, key, choice: choiceOf({ section, key }), menu: menuOf({ section, key }) };
+  }).filter(isChosen);
+  const isChosen = ({ choice, menu }) => choice !== noChoice() || menu !== noMenu();
+  const picture = list => JSON.stringify(list.map(({ section, key, choice, menu }) => [section, key, choice, menu]).sort());
+  // A group only has a value of its own for what it gets.
+  const typed = () => [...values].filter(([id]) => !group || hasValue(choices.get(id))).map(([id, value]) => {
     const [section, key] = JSON.parse(id);
     return { section, key, value };
   });
-  const sentBefore = () => [...file.settings.filter(setting => setting.choice !== 'own'), ...file.gone];
+  const sentBefore = () => [...file.settings.filter(isChosen), ...file.gone];
+  const ruleNow = () => (canMore() ? $('client-rule').value : $('client-send').checked ? 'always' : 'own');
 
-  const unsaved = () => file !== null && (values.size > 0 || textNow() !== plain(file.text)
-    || (file.whole ? $('client-send').checked !== file.send : picture(chosen()) !== picture(sentBefore())));
+  const unsaved = () => file !== null && (typed().length > 0 || textNow() !== plain(file.text)
+    || (file.whole ? (canMore() ? ruleNow() !== file.file : $('client-send').checked !== file.send)
+      : picture(chosen()) !== picture(sentBefore()) || $('client-menu').value !== file.menu));
   const mayDiscard = () => !unsaved() || confirm('Your changes to this file are not saved. Discard them?');
 
   function say(note) {
@@ -65,14 +81,17 @@ const clientMods = (() => {
 
   function showList() {
     setText('client-warning', view.warning ?? '');
+    $('client-blocked').hidden = view.narcoNetState !== 'blocked';
+    $('client-new-pack').hidden = view.narcoNetState !== 'ours';
     $('client-empty').hidden = view.files.length > 0;
     $('client-list').replaceChildren(...view.files.map(row => {
       const open = el('button', '', 'client-file');
       open.type = 'button';
       if (row.path === file?.path) open.setAttribute('aria-current', 'true');
-      const sent = row.whole ? (row.send ? 'the whole file is sent' : 'not sent')
-        : [row.must && `${row.must} must match`, row.start && `${row.start} starting`].filter(Boolean).join(' · ') || 'nothing chosen yet';
-      open.append(el('span', row.mod, 'name'), el('span', nameOf(row.path), 'muted'), el('span', sent));
+      const sent = row.whole ? { always: 'the whole file is sent', once: 'sent the first time only' }[row.file] ?? (row.groups.length ? '' : 'not sent')
+        : [row.must && `${row.must} must match`, row.start && `${row.start} starting`].filter(Boolean).join(' · ') || (row.groups.length ? '' : 'nothing chosen yet');
+      const forGroups = row.groups.length ? `different for ${row.groups.join(', ')}` : '';
+      open.append(el('span', row.mod, 'name'), el('span', nameOf(row.path), 'muted'), el('span', [sent, forGroups].filter(Boolean).join(' · ')));
       if (!row.installed) open.append(el('span', 'This panel has not installed its mod.', 'warn'));
       open.addEventListener('click', () => choose(row.path));
       const item = el('li');
@@ -90,6 +109,7 @@ const clientMods = (() => {
       setText('client-files-error', loadError = error.message);
       throw error;
     }
+    if (!view.groups.includes(group) && !file) group = '';
     showList();
   }
 
@@ -100,7 +120,9 @@ const clientMods = (() => {
 
   async function open(path) {
     const mine = ++number;
-    const answer = await api('client-settings/file?path=' + encodeURIComponent(path));
+    // A group that was deleted on the other tab is not asked for any more.
+    if (!view?.groups.includes(group)) group = '';
+    const answer = await api('client-settings/file?' + new URLSearchParams({ path, ...group && { group } }));
     if (mine !== number) return;
     show(answer);
     say('');
@@ -109,8 +131,9 @@ const clientMods = (() => {
   // ---- One file ----
 
   function show(answer) {
-    const same = file?.path === answer?.path;
+    const isSame = file?.path === answer?.path;
     file = answer;
+    if (file) group = file.group ?? '';
     mistakes = new Map();
     values = new Map();
     $('client-none').hidden = Boolean(file);
@@ -119,23 +142,64 @@ const clientMods = (() => {
     if (!file) return;
     draft = plain(file.text);
     settings = file.settings;
-    choices = new Map(sentBefore().map(setting => [idOf(setting), setting.choice]));
-    if (!same) {
+    const before = sentBefore();
+    choices = new Map(before.map(setting => [idOf(setting), setting.choice]));
+    menus = new Map(before.map(setting => [idOf(setting), setting.menu]));
+    if (!isSame) {
       asText = false;
       $('client-search').value = '';
     }
-    asText ||= file.whole;
+    asText = file.whole || asText && !group;
     $('client-text').value = draft;
     $('client-send').checked = file.send;
     setText('client-name', nameOf(file.path));
     setText('client-place', file.path.slice(0, file.path.lastIndexOf('/')));
-    $('client-views').hidden = file.whole;
-    $('client-whole').hidden = !file.whole;
+    $('client-views').hidden = file.whole || Boolean(group);
+    $('client-text').readOnly = Boolean(group);
+    showChoicesForAll();
     setText('client-send-text', file.path.startsWith('BepInEx/config/') ? 'Send this file to players. It replaces theirs at every game start.'
       : 'Send this file to players. It replaces theirs with each new player pack, or when NarcoNet sends it.');
     $('client-undo').hidden = !file.canUndo;
     $('client-download').href = '/api/client-settings/download?path=' + encodeURIComponent(file.path);
     draw();
+  }
+
+  // What is chosen for the whole file, and for whom.
+  function showChoicesForAll() {
+    $('client-group').hidden = !canMore() || !view.groups.length;
+    options($('client-for'), [['', 'Everyone'], ...(view?.groups ?? []).map(name => [name, name])], group);
+    $('client-group-help').hidden = !group;
+    options($('client-all'), [['', 'Set all shown to…'], ...group ? [['same', same]] : [], ...Object.entries(choiceNames).reverse()], '');
+
+    $('client-menu-row').hidden = !canMore() || file.whole;
+    options($('client-menu'), namesFor(menuNames, 'auto'), file.menu);
+    $('client-whole').hidden = !file.whole || canMore();
+    $('client-rule-row').hidden = !file.whole || !canMore();
+    options($('client-rule'), namesFor(ruleNames), file.file);
+    showRuleHint();
+
+    $('client-gone-groups').hidden = !canMore() || !file.goneGroups.length;
+    $('client-gone-groups-list').replaceChildren(...file.goneGroups.map(name => {
+      const item = el('li');
+      const forget = el('button', 'Forget it');
+      forget.type = 'button';
+      forget.setAttribute('aria-label', `Forget what was chosen for ${name}`);
+      forget.addEventListener('click', () => guarded(async () => {
+        if (unsaved()) throw new Error('Save your changes first.');
+        await change('save', { text: file.text, choices: [], group: name, menu: 'same', file: 'same' }, `What was chosen for ${name} is forgotten.`);
+      }));
+      item.append(el('span', name), forget);
+      return item;
+    }));
+  }
+
+  function showRuleHint() {
+    const rule = $('client-rule').value;
+    const everyone = file.everyone ? `Everyone: ${ruleNames[file.everyone.file]}. ` : '';
+    setText('client-rule-hint', everyone + ({
+      own: 'This file is not sent.', once: 'Players get the file one time. After that it is their own.', always: 'It replaces theirs at every game start.',
+    }[rule] ?? ''));
+    $('client-file-again').hidden = rule !== 'once' || file.file !== 'once';
   }
 
   function draw() {
@@ -167,6 +231,10 @@ const clientMods = (() => {
     setText('client-found', list.length ? '' : 'No setting matches the search.');
     $('client-all').disabled = !list.length;
 
+    const personal = group || !canMore() ? [] : settings.filter(setting => setting.personal && choiceOf(setting) !== 'own');
+    $('client-personal-row').hidden = !personal.length;
+    setText('client-personal', personal.length === 1 ? 'Leave the 1 personal setting to the players' : `Leave the ${personal.length} personal settings to the players`);
+
     const there = new Set(settings.map(idOf));
     const gone = chosen().filter(setting => !there.has(idOf(setting)));
     $('client-gone').hidden = !gone.length;
@@ -177,10 +245,11 @@ const clientMods = (() => {
       forget.setAttribute('aria-label', `Forget ${setting.key}`);
       forget.addEventListener('click', () => {
         choices.delete(idOf(setting));
+        menus.delete(idOf(setting));
         draw();
         $('client-search').focus();
       });
-      item.append(el('span', `${setting.section}: ${setting.key} (${choiceNames[setting.choice]})`), forget);
+      item.append(el('span', `${setting.section}: ${setting.key} (${choiceNames[setting.choice] ?? same})`), forget);
       return item;
     }));
   }
@@ -212,6 +281,8 @@ const clientMods = (() => {
     return select;
   }
 
+  const nameOfValue = (setting, value) => (setting.type === 'Boolean' ? { true: 'on', false: 'off' }[value.toLowerCase()] : null) ?? (value || '(empty)');
+
   function hintOf(setting) {
     const limits = setting.min !== null && setting.max !== null ? `${setting.min} to ${setting.max}` : '';
     const several = setting.several && setting.choices.length ? `One or more of these, with commas: ${setting.choices.join(', ')}` : '';
@@ -230,6 +301,7 @@ const clientMods = (() => {
     const text = el('p', [setting.description, hintOf(setting)].filter(Boolean).join('\n'), 'muted');
     text.id = name + '-about';
     about.append(label, text);
+    if (canMore() && setting.personal) about.append(el('p', `Usually personal: ${setting.personal}`, 'client-personal'));
 
     const input = field(setting);
     input.id = name;
@@ -249,11 +321,25 @@ const clientMods = (() => {
 
     const choice = el('select');
     choice.setAttribute('aria-label', `What players get for ${setting.key}`);
-    options(choice, Object.entries(choiceNames), choiceOf(setting));
-    const again = el('button', 'Give it to everyone again', 'quiet');
+    options(choice, namesFor(choiceNames), choiceOf(setting));
+    const menu = el('select');
+    menu.setAttribute('aria-label', `${setting.key} in F12`);
+    options(menu, namesFor(menuNames, 'auto').map(([value, text]) => [value, 'In F12: ' + text.toLowerCase()]), menuOf(setting));
+    menu.addEventListener('change', () => {
+      menus.set(id, menu.value);
+      showUnsaved();
+    });
+    const everyone = el('p', setting.everyone && `Everyone: ${choiceNames[setting.everyone.choice]}${hasValue(setting.everyone.choice) ? `, ${nameOfValue(setting, setting.everyone.value)}` : ''}`
+      + (setting.everyone.menu === 'auto' ? '' : ` · In F12: ${menuNames[setting.everyone.menu].toLowerCase()}`), 'muted client-everyone');
+
+    const whom = group || 'everyone';
+    const again = el('button', `Give it to ${whom} again`, 'quiet');
     again.type = 'button';
-    again.setAttribute('aria-label', `Give ${setting.key} to everyone again`);
-    const showAgain = () => { again.hidden = choice.value !== 'start' || !file.settings.some(old => idOf(old) === id && old.choice === 'start'); };
+    again.setAttribute('aria-label', `Give ${setting.key} to ${whom} again`);
+    const showAgain = () => {
+      again.hidden = choice.value !== 'start' || !file.settings.some(old => idOf(old) === id && old.choice === 'start');
+      input.hidden = Boolean(group) && !hasValue(choice.value);
+    };
     choice.addEventListener('change', () => {
       choices.set(id, choice.value);
       showAgain();
@@ -261,12 +347,14 @@ const clientMods = (() => {
     });
     again.addEventListener('click', () => guarded(async () => {
       if (unsaved()) throw new Error('Save your changes first.');
-      await change('again', { section: setting.section, key: setting.key }, 'It is set once more for everyone.');
+      await change('again', { section: setting.section, key: setting.key }, `It is set once more for ${whom}.`);
     }));
     showAgain();
 
-    const fields = el('div', '', 'client-fields');
+    const fields = el('div', '', canMore() ? 'client-fields client-more' : 'client-fields');
     fields.append(input, choice);
+    if (canMore()) fields.append(menu);
+    if (group) fields.append(everyone);
     row.append(about, fields, error, again);
     return row;
   }
@@ -287,7 +375,7 @@ const clientMods = (() => {
     if (mine !== number) return false;
     mistakes = new Map(answer.mistakes.map(mistake => [idOf(mistake), mistake.message]));
     if (!mistakes.size) {
-      read(answer);
+      if (!group) read(answer); // The text stays the same for a group.
       return true;
     }
     $('client-search').value = '';
@@ -307,19 +395,20 @@ const clientMods = (() => {
   async function change(action, body, note) {
     const before = file;
     number++; // An older answer about this file does not count any more.
-    const answer = await api('client-settings/' + action, { path: file.path, version: file.version, ...body });
+    const answer = await api('client-settings/' + action, { path: file.path, version: file.version, ...group && { group }, ...body });
     const isOpen = file === before; // Another one may have been opened meanwhile.
     if (isOpen) show(answer);
     await load();
+    if (isOpen && file) showChoicesForAll(); // The first choice for NarcoNet may have been written now.
     if (isOpen) done(note, answer.trouble);
     else setText(answer.trouble ? 'client-files-error' : 'client-files-note', answer.trouble ?? `${nameOf(answer.path)}: ${note}`);
   }
 
   function done(note, trouble) {
     setText('client-error', trouble ?? '');
-    const sends = file.whole ? file.send : chosen().length > 0;
+    const sends = group || (file.whole ? file.send : chosen().length > 0);
     say(trouble ? '' : !sends ? `${note} Nothing in this file is sent to players.` : view.warning ? `${note} NarcoNet does not send all of it. See the note beside the files.`
-      : `${note} ${view.narcoNet ? "NarcoNet sends it at each player's next game start." : 'Players get it with the new player pack.'}`);
+      : `${note} ${view.narcoNet ? "NarcoNet sends it at each player's next game start" + (file.whole && canMore() ? '. If you changed who gets it, restart SPT first.' : '.') : 'Players get it with the new player pack.'}`);
   }
 
   // Nothing can be typed while it is saved, so that nothing typed is lost.
@@ -337,7 +426,11 @@ const clientMods = (() => {
 
   const save = () => guarded(async () => {
     if (!file.whole && !asText && !await settle()) return;
-    await change('save', { text: textNow(), choices: chosen(), send: $('client-send').checked }, 'Saved.');
+    await change('save', {
+      text: textNow(), choices: chosen(), send: $('client-send').checked,
+      ...group && { values: typed() },
+      ...canMore() && (file.whole ? { file: ruleNow() } : { menu: $('client-menu').value }),
+    }, 'Saved.');
   });
 
   const undo = () => guarded(async () => {
@@ -353,6 +446,38 @@ const clientMods = (() => {
     setText('client-files-error', trouble ?? '');
     setText('client-files-note', trouble ? '' : 'Removed.');
   });
+
+  const fileAgain = () => guarded(async () => {
+    if (unsaved()) throw new Error('Save your changes first.');
+    await change('again', {}, `${group || 'Everyone'} gets it one more time.`);
+  });
+
+  const replaceHandWritten = () => act(async () => {
+    if (!confirm("Replace NarcoNet's settings.yaml with the choices here? The old file is kept beside the manager's own files.")) return;
+    const { kept, trouble } = await api('client-settings/replace-handwritten', {});
+    await load();
+    if (file) showChoicesForAll();
+    setText('client-files-error', trouble ?? '');
+    setText('client-files-note', trouble || !kept ? '' : `Replaced. The old file is now client-settings/${kept} in the manager's data folder.`);
+    $('client-upload').focus(); // The button is gone.
+  }, 'client-files-error');
+
+  function turnTo(name) {
+    if (!mayDiscard()) {
+      $('client-for').value = group;
+      return;
+    }
+    const before = group;
+    guarded(async () => {
+      group = name;
+      try {
+        await open(file.path);
+      } catch (error) {
+        $('client-for').value = group = before;
+        throw error;
+      }
+    });
+  }
 
   // ---- Uploading ----
 
@@ -485,6 +610,19 @@ const clientMods = (() => {
       for (const setting of shown()) choices.set(idOf(setting), choice);
       draw();
     });
+    $('client-for').addEventListener('change', () => turnTo($('client-for').value));
+    $('client-menu').addEventListener('change', showUnsaved);
+    $('client-rule').addEventListener('change', () => {
+      showRuleHint();
+      showUnsaved();
+    });
+    $('client-personal').addEventListener('click', () => {
+      for (const setting of settings) if (setting.personal) choices.set(idOf(setting), 'own');
+      draw();
+      $('client-search').focus(); // The button is gone.
+    });
+    $('client-file-again').addEventListener('click', fileAgain);
+    $('client-replace').addEventListener('click', replaceHandWritten);
     $('client-save').addEventListener('click', save);
     $('client-undo').addEventListener('click', undo);
     $('client-remove').addEventListener('click', remove);

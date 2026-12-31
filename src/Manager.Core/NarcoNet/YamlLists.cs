@@ -9,7 +9,7 @@ using YamlDotNet.RepresentationModel;
 namespace Manager.Core.NarcoNet;
 
 /// <summary>
-/// Adds and removes entries of lists in a YAML text. Only the lines of those entries change, so that comments and
+/// Adds and removes entries of lists and keys in a YAML text. Only the lines of those change, so that comments and
 /// everything else stay as they are. After each change the text is read again, and it must say exactly what it said
 /// before plus the change. If not, or if the text is laid out in an unusual way, the change is refused.
 /// </summary>
@@ -55,7 +55,38 @@ internal sealed partial class YamlLists
         Accept(lines);
     }
 
-    public void Add(string[] keys, YamlNode item)
+    public void Add(string[] keys, YamlNode item) => Put(keys, new YamlSequenceNode(item));
+
+    /// <summary>Gives a key this value, in place of the single value it may have.</summary>
+    public void Set(string[] keys, YamlScalarNode value) => Put(keys, value);
+
+    /// <summary>Takes a key away with everything in it. Does nothing if it is not there.</summary>
+    public void RemoveKey(string[] keys)
+    {
+        if (Find(keys[..^1]) is not YamlMappingNode map || Entry(map, keys, keys.Length - 1) is not { } entry) return;
+        var lines = Lines();
+        var first = (int)entry.Key.Start.Line - 1;
+        if (map.Style == MappingStyle.Flow || !string.IsNullOrWhiteSpace(lines[first][..((int)entry.Key.Start.Column - 1)])) throw Unsafe();
+        var last = IsEmpty(entry.Value) && entry.Value is YamlScalarNode ? first : LastLine(entry.Value);
+        lines.RemoveRange(first, last - first + 1);
+        map.Children.Remove(entry.Key);
+        Accept(lines);
+    }
+
+    /// <summary>The keys in the mapping with these keys, or none if there is no such mapping.</summary>
+    public IReadOnlyList<string> Names(params string[] keys) => Find(keys) switch
+    {
+        null => [],
+        { } node when IsEmpty(node) => [],
+        YamlMappingNode map => map.Children.Keys.Select(key => (key as YamlScalarNode)?.Value?.Trim() ?? throw Unsafe()).ToList(),
+        _ => throw Unsafe(),
+    };
+
+    /// <summary>The single value of a key, or null.</summary>
+    public string? Value(params string[] keys) => (Find(keys) as YamlScalarNode)?.Value;
+
+    // A list with one entry is added to the list that is there. A single value takes the place of the one before.
+    private void Put(string[] keys, YamlNode value)
     {
         var lines = Lines();
         YamlMappingNode map = _root;
@@ -66,8 +97,8 @@ internal sealed partial class YamlLists
             {
                 // The rest of the keys go to the end of what is there.
                 var first = map.Children.Keys.First();
-                lines.InsertRange(LastLine(map) + 1, Write(keys[depth..], item, (int)first.Start.Column - 1));
-                map.Children.Add(new YamlScalarNode(keys[depth]), Nest(keys[(depth + 1)..], item));
+                lines.InsertRange(LastLine(map) + 1, Write(keys[depth..], value, (int)first.Start.Column - 1));
+                map.Children.Add(new YamlScalarNode(keys[depth]), Nest(keys[(depth + 1)..], value));
                 break;
             }
             if (IsEmpty(entry.Value))
@@ -75,16 +106,28 @@ internal sealed partial class YamlLists
                 var line = (int)entry.Key.Start.Line - 1;
                 ClearValue(lines, line, entry);
                 var indent = (int)entry.Key.Start.Column - 1 + 2;
-                lines.InsertRange(line + 1, Write(keys[(depth + 1)..], item, indent));
-                map.Children[entry.Key] = Nest(keys[(depth + 1)..], item);
+                if (depth == keys.Length - 1 && value is YamlScalarNode)
+                    lines[line] = lines[line].Insert((int)entry.Key.End.Column, " " + Write(value));
+                else lines.InsertRange(line + 1, Write(keys[(depth + 1)..], value, indent));
+                map.Children[entry.Key] = Nest(keys[(depth + 1)..], value);
                 break;
             }
             if (depth == keys.Length - 1)
             {
+                if (value is YamlScalarNode)
+                {
+                    var (start, end) = (entry.Value.Start, entry.Value.End);
+                    if (entry.Value is not YamlScalarNode { Style: not (ScalarStyle.Literal or ScalarStyle.Folded) } || start.Line != end.Line) throw Unsafe();
+                    var at = (int)start.Line - 1;
+                    lines[at] = lines[at][..((int)start.Column - 1)] + Write(value) + lines[at][((int)end.Column - 1)..];
+                    map.Children[entry.Key] = value;
+                    break;
+                }
                 if (entry.Value is not YamlSequenceNode list) throw Unsafe();
+                var item = ((YamlSequenceNode)value).Children[0];
                 var last = list.Children[^1];
                 var line = lines[DashLine(list, last, lines)];
-                lines.InsertRange(LastLine(last) + 1, Write([], item, line.Length - line.TrimStart(' ').Length));
+                lines.InsertRange(LastLine(last) + 1, Write([], value, line.Length - line.TrimStart(' ').Length));
                 list.Children.Add(item);
                 break;
             }
@@ -175,13 +218,18 @@ internal sealed partial class YamlLists
         _ => (int)node.End.Line - 1,
     };
 
-    private static List<string> Write(string[] keys, YamlNode item, int indent)
+    private static List<string> Write(string[] keys, YamlNode value, int indent)
     {
         var lines = new List<string>();
         foreach (var key in keys)
         {
             lines.Add(new string(' ', indent) + key + ":");
             indent += 2;
+        }
+        if (value is not YamlSequenceNode { Children: [var item] })
+        {
+            lines[^1] += " " + Write(value);
+            return lines;
         }
         var space = new string(' ', indent);
         if (item is YamlMappingNode map)
@@ -199,9 +247,9 @@ internal sealed partial class YamlLists
             : scalar.Value!;
     }
 
-    private static YamlNode Nest(string[] keys, YamlNode item) => keys.Length == 0
-        ? new YamlSequenceNode(item)
-        : new YamlMappingNode(new YamlScalarNode(keys[0]), Nest(keys[1..], item));
+    private static YamlNode Nest(string[] keys, YamlNode value) => keys.Length == 0
+        ? value
+        : new YamlMappingNode(new YamlScalarNode(keys[0]), Nest(keys[1..], value));
 
     private static YamlMappingNode Load(string text)
     {

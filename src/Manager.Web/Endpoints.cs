@@ -35,7 +35,8 @@ internal static class Endpoints
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    private sealed record SyncRequest(string? Version, string? Action, string? Mod, string? Value, string? List, string[]? Paths);
+    private sealed record SyncRequest(string? Version, string? Action, string? Mod, string? Value, string? List, string[]? Paths,
+        string? Group, string? Name, bool FikaAdmins, string[]? Members);
 
     public static void MapManager(this IEndpointRouteBuilder app)
     {
@@ -84,6 +85,7 @@ internal static class Endpoints
             Text(await files.UndoAsync(request.Path ?? "", request.Version ?? ""), text));
 
         api.MapGet("/sync", (ISyncEditing sync, UserText text) => Sync(sync.Read(), text));
+        api.MapGet("/sync/players", (IPlayerNames players) => players.All());
         api.MapGet("/sync/files", (string? path, ISyncEditing sync) => new { files = sync.Browse(path ?? "") });
         api.MapPost("/sync/change", async (SyncRequest request, ISyncEditing sync, UserText text) =>
             Sync(await sync.ChangeAsync(ChangeOf(request), request.Version ?? ""), text));
@@ -168,7 +170,10 @@ internal static class Endpoints
             sendingLock = mod.SendingLock,
             headless = mod.Headless,
             headlessLock = mod.HeadlessLock,
+            group = mod.Group,
         }),
+        hasGroups = state.HasGroups,
+        groups = state.View?.Groups.Select(group => new { name = group.Name, fikaAdmins = group.FikaAdmins, members = group.Members, only = group.Only }),
         send = state.View?.Send,
         never = state.View?.Never,
         headless = state.View?.Headless,
@@ -176,6 +181,10 @@ internal static class Endpoints
 
     private static SyncChange ChangeOf(SyncRequest request) => request.Action switch
     {
+        "sending" when request.Value == "group" => new SetSending(request.Mod ?? "", Sending.Everyone, request.Group ?? throw BadRequest("Choose a group.")),
+        "add-group" => new AddGroup(request.Name ?? "", request.FikaAdmins, MembersOf(request)),
+        "change-group" => new ChangeGroup(request.Name ?? "", request.FikaAdmins, MembersOf(request)),
+        "remove-group" => new RemoveGroup(request.Name ?? ""),
         "sending" => new SetSending(request.Mod ?? "", request.Value switch
         {
             "everyone" => Sending.Everyone,
@@ -188,6 +197,12 @@ internal static class Endpoints
         "remove" when request.Paths is [{ } path] => new RemovePath(ListOf(request), path),
         _ => throw BadRequest("Choose what to change."),
     };
+
+    private static string[] MembersOf(SyncRequest request)
+    {
+        var members = request.Members ?? [];
+        return members.Length <= 1000 && members.All(member => member is not null) ? members : throw BadRequest("Choose who is in the group.");
+    }
 
     private static SyncList ListOf(SyncRequest request) => request.List switch
     {

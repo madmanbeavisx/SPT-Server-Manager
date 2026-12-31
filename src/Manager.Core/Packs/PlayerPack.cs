@@ -8,7 +8,9 @@ using static Manager.Core.Mods.LinkSafeFiles;
 
 namespace Manager.Core.Packs;
 
-/// <summary>The zip with client mods that players download, and the secret code in its link.</summary>
+/// <summary>
+/// The zip with client mods that players download, and the secret code in its link. It has only what everyone gets.
+/// </summary>
 public interface IPlayerPack
 {
     string Code { get; }
@@ -23,7 +25,7 @@ public interface IPlayerPack
     void Rebuild(IReadOnlyList<InstalledMod> mods);
 }
 
-public class PlayerPack(ManagerPaths paths, IClientExtras? extras = null) : IPlayerPack
+public class PlayerPack(ManagerPaths paths, IClientExtras? extras = null, IGroupOnlyFiles? groupOnly = null) : IPlayerPack
 {
     private const int CodeBytes = 32;
     private const string NewLine = "\r\n"; // Players use Windows.
@@ -67,7 +69,7 @@ public class PlayerPack(ManagerPaths paths, IClientExtras? extras = null) : IPla
     {
         lock (_rebuildLock)
         {
-            var contents = new ClientFileSet(paths, mods, extras);
+            var contents = new ClientFileSet(paths, mods, extras, groupOnly?.Read() ?? (_ => false));
             var current = contents.Paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             Directory.CreateDirectory(paths.Pack);

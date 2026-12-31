@@ -103,17 +103,23 @@ internal static class Services
         services.AddSingleton<SettingsUpload>();
         services.AddSingleton<IClientSettingsEditing, ClientSettingsEditing>();
         services.AddSingleton<ClientSettingsStore>();
-        services.AddSingleton<IClientExtras>(s => new ServerSettingsFiles(
+        services.AddSingleton<SyncConfigFile>();
+        services.AddSingleton<IGroupOnlyFiles>(s => s.GetRequiredService<SyncConfigFile>());
+        services.AddSingleton<NarcoNetSettingsFile>();
+        services.AddSingleton<IPlayerNames, PlayerNames>();
+        services.AddSingleton(s => new ServerSettingsFiles(
             s.GetRequiredService<ClientSettingsStore>(), s.GetRequiredService<ManagerPaths>(),
-            Settings(s).Standalone?.Root ?? Path.Combine(AppContext.BaseDirectory, "server-settings")));
+            Settings(s).Standalone?.Root ?? Path.Combine(AppContext.BaseDirectory, "server-settings"), s.GetRequiredService<NarcoNetSettingsFile>()));
+        services.AddSingleton<IClientExtras>(s => s.GetRequiredService<ServerSettingsFiles>());
         services.AddSingleton<IPlayerPack, PlayerPack>();
         services.AddSingleton<IModsChanged>(s => new ModsChangedGroup(
+            s.GetRequiredService<NarcoNetSettingsFile>(), // First, as it decides what the others send.
             new PackRebuilder(s.GetRequiredService<IPlayerPack>()),
             new ServedClientFiles(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<IClientExtras>())));
         services.AddSingleton<ChangeRunner>();
         services.AddSingleton(s => new FileEditor(s.GetRequiredService<ManagerPaths>(),
         [
-            new ServerModArea(s.GetRequiredService<ManagerPaths>()),
+            new ServerModArea(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<IModStore>(), s.GetRequiredService<IModsChanged>()),
             new ClientModArea(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<IModStore>(), s.GetRequiredService<IModsChanged>()),
             new SptSettingsArea(Configs(s), s.GetRequiredService<IKeptSettings>()),
         ]));
