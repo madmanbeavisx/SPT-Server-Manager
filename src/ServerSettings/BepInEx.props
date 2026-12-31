@@ -1,0 +1,18 @@
+<Project>
+  <!-- BepInEx, only to compile: the game has its own. The second is taken without the packages it depends on. They are
+       not needed here, and come from a server that is often down. -->
+  <PropertyGroup>
+    <BepInExVersion>6.0.0-be.794</BepInExVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BepInEx.Core" Version="$(BepInExVersion)" ExcludeAssets="runtime" />
+    <PackageDownload Include="BepInEx.Unity.IL2CPP" Version="[$(BepInExVersion)]" />
+  </ItemGroup>
+  <!-- In a target, because the folder of the packages is not known earlier. -->
+  <Target Name="FindBepInEx" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Include="BepInEx.Unity.IL2CPP" Private="false"
+                 HintPath="$(NuGetPackageRoot)bepinex.unity.il2cpp/$(BepInExVersion)/lib/net6.0/BepInEx.Unity.IL2CPP.dll" />
+    </ItemGroup>
+  </Target>
+</Project>

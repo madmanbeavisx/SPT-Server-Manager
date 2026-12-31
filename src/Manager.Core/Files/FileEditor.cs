@@ -29,15 +29,7 @@ public sealed record FileText(string Path, string Text, string Version, bool Can
 /// </summary>
 public sealed class FileEditor(ManagerPaths paths, IReadOnlyList<IEditableArea> areas)
 {
-    public const int MaxBytes = 1024 * 1024;
-
-    private static readonly HashSet<string> Types = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".json", ".jsonc", ".json5", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".toml", ".txt", ".xml",
-    };
-
-    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    private static readonly byte[] Mark = [0xEF, 0xBB, 0xBF];
+    public const int MaxBytes = EditableText.MaxBytes;
 
     private readonly Lock _lock = new();
 
@@ -71,7 +63,7 @@ public sealed class FileEditor(ManagerPaths paths, IReadOnlyList<IEditableArea> 
             var target = Find(path);
             var before = ReadBytes(target);
             if (Hash(before) != version) throw new FileChangedException();
-            var old = Decode(before);
+            var old = EditableText.Decode(before);
 
             // Browsers only know \n. The file keeps the line ends it has.
             text = text.ReplaceLineEndings(old.Contains("\r\n") ? "\r\n" : "\n");
@@ -79,16 +71,8 @@ public sealed class FileEditor(ManagerPaths paths, IReadOnlyList<IEditableArea> 
             if (FileSyntax.Mistake(target.File, text) is { } mistake && FileSyntax.Mistake(target.File, old) is null)
                 throw new FileRefusedException(mistake + " Nothing was saved.");
 
-            byte[] after;
-            try
-            {
-                after = [.. before.AsSpan().StartsWith(Mark) ? Mark : [], .. Utf8.GetBytes(text)];
-            }
-            catch (EncoderFallbackException)
-            {
-                throw new FileRefusedException("The text has a character that cannot be saved.");
-            }
-            if (after.Length > MaxBytes) throw TooLarge();
+            byte[] after = [.. before.AsSpan().StartsWith(EditableText.Mark) ? EditableText.Mark : [], .. EditableText.Encode(text)];
+            if (after.Length > MaxBytes) throw EditableText.TooLarge();
             return after.AsSpan().SequenceEqual(before) ? Describe(target, before) : Replace(target, before, after);
         }
     }
@@ -126,7 +110,7 @@ public sealed class FileEditor(ManagerPaths paths, IReadOnlyList<IEditableArea> 
     private FileText Describe(Target target, byte[] content)
     {
         var version = Hash(content);
-        return new FileText(target.Path, Decode(content), version, Previous(target, version) is not null);
+        return new FileText(target.Path, EditableText.Decode(content), version, Previous(target, version) is not null);
     }
 
     /// <summary>The content before the last save, if that save is what is in the file now.</summary>
@@ -169,28 +153,10 @@ public sealed class FileEditor(ManagerPaths paths, IReadOnlyList<IEditableArea> 
         using var stream = File.OpenRead(target.File);
         var buffer = new byte[MaxBytes + 1];
         var length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-        return length > MaxBytes ? throw TooLarge() : buffer[..length];
+        return length > MaxBytes ? throw EditableText.TooLarge() : buffer[..length];
     }
 
-    private static string Decode(byte[] content)
-    {
-        try
-        {
-            var text = Utf8.GetString(content.AsSpan().StartsWith(Mark) ? content.AsSpan(Mark.Length) : content);
-            if (!text.Contains('\0')) return text;
-        }
-        catch (DecoderFallbackException)
-        {
-        }
-        throw new FileRefusedException("This is not a normal text file, so it cannot be edited here.");
-    }
-
-    // The ".deps.json" next to a DLL is made with it and is no setting.
-    private static bool IsEditable(IEditableArea area, string name) =>
-        Types.Contains(Path.GetExtension(name))
-        && !name.EndsWith(".deps.json", StringComparison.OrdinalIgnoreCase)
-        && !name.EndsWith(".runtimeconfig.json", StringComparison.OrdinalIgnoreCase)
-        && area.Allows(name);
+    private static bool IsEditable(IEditableArea area, string name) => EditableText.HasRightType(name) && area.Allows(name);
 
     /// <summary>The files in a folder, with their paths in it. Links and special files are left out.</summary>
     private static IEnumerable<string> Names(string folder, string prefix = "")
@@ -209,6 +175,4 @@ public sealed class FileEditor(ManagerPaths paths, IReadOnlyList<IEditableArea> 
     private static string Hash(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
     private static FileRefusedException NotFound() => new("This file does not exist any more. Load the page again.");
-
-    private static FileRefusedException TooLarge() => new("Files over 1 MB cannot be edited here.");
 }

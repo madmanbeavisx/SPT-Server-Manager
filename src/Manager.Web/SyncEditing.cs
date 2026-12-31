@@ -10,7 +10,12 @@ internal sealed record SyncState(bool Installed, string? Trouble = null, string?
 /// <summary>NarcoNet's settings on the page. They are saved like any other file, so Edit files can undo them too.</summary>
 internal interface ISyncEditing
 {
+    bool IsInstalled { get; }
     SyncState Read();
+
+    /// <summary>Whether every player gets the file with this path. True if that cannot be told.</summary>
+    bool Sends(string path);
+
     IReadOnlyList<SyncFile> Browse(string path);
     Task<SyncState> ChangeAsync(SyncChange change, string version);
     Task<SyncState> UndoAsync(string version);
@@ -19,6 +24,8 @@ internal interface ISyncEditing
 internal sealed class SyncEditing(SyncSettings settings, IFileEditing files) : ISyncEditing
 {
     private const string OnlyYaml = "config.yaml";
+
+    public bool IsInstalled => settings.Find() is not null;
 
     public SyncState Read()
     {
@@ -33,6 +40,19 @@ internal sealed class SyncEditing(SyncSettings settings, IFileEditing files) : I
         catch (FileRefusedException e)
         {
             return new SyncState(true, e.Message);
+        }
+    }
+
+    public bool Sends(string path)
+    {
+        if (settings.Find() is not { ConfigFile: OnlyYaml } install) return true;
+        try
+        {
+            return SyncSettings.IsSent(files.Read(PathOf(install)).Text, path);
+        }
+        catch (FileRefusedException)
+        {
+            return true;
         }
     }
 

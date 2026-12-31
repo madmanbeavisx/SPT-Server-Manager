@@ -210,8 +210,8 @@ class Server {
   }
 
   /** Sends an archive as the page does, and returns the plan. */
-  async upload(file, name) {
-    const response = await fetch(`http://127.0.0.1:${this.web}/api/upload?name=${encodeURIComponent(name)}`, {
+  async upload(file, name, path = '/api/upload') {
+    const response = await fetch(`http://127.0.0.1:${this.web}${path}?name=${encodeURIComponent(name)}`, {
       method: 'POST',
       headers: { cookie: this.cookie, 'X-Manager': '1', 'Content-Type': 'application/octet-stream' },
       body: file,
@@ -513,6 +513,23 @@ const scenarios = {
     check('an uploaded client mod installs', status.lastError === null && status.state === 'running', status.lastError);
     const pack = Buffer.from(await (await server.send('GET', `/pack/${status.packCode}`)).arrayBuffer());
     check('it is in the player pack', pack.includes('BepInEx/plugins/SmokeClient/smoke.txt'));
+
+    const sptBefore = await server.sptPid();
+    const cfg = '[General]\n\n# Setting type: Boolean\n# Default value: true\nShared = true\n\nPrivate = mine\n';
+    const seen = await server.upload(Buffer.from(cfg), 'com.smoke.client.cfg', '/api/client-settings/upload');
+    await server.api('POST', '/api/client-settings/upload/apply', { id: seen.id });
+    const file = await server.api('GET', `/api/client-settings/file?path=${encodeURIComponent(seen.files[0].path)}`);
+    const saved = await server.api('POST', '/api/client-settings/save', { path: file.path, version: file.version, text: file.text,
+      send: false, values: [{ section: 'General', key: 'Shared', value: 'false' }], choices: [{ section: 'General', key: 'Shared', choice: 'must' }] });
+    check('client settings are saved without trouble', saved.trouble === null, saved.trouble);
+    const own = ['plugins/ServerSettings/rules.json', 'plugins/ServerSettings/ServerSettings.dll', 'patchers/ServerSettings/ServerSettings.Patcher.dll'];
+    const rules = await server.read('cat /opt/BepInEx/plugins/ServerSettings/rules.json');
+    check('sync mods find the plugin and the chosen setting only',
+      (await server.sh(own.map(path => `test -s /opt/BepInEx/${path}`).join(' && '), { mayFail: true })).code === 0
+      && rules.includes('Shared') && !rules.includes('Private'), rules);
+    const settingsPack = Buffer.from(await (await server.send('GET', `/pack/${status.packCode}`)).arrayBuffer());
+    check('the player pack has them too', own.every(path => settingsPack.includes(`BepInEx/${path}`)));
+    check('SPT was not restarted for it', await server.sptPid() === sptBefore);
 
     await server.stop();
     await server.startAgain();

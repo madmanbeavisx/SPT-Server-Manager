@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0
+
+- New: a **Client mods** tab, to give all players the same settings for client mods such as Dynamic Maps. Upload the files from your own game, or change them on the page as a list of settings or as text.
+- New: for each setting you choose what players get: **Must match**, **Starting value** or **Player's own**. Nothing is sent until you choose it, so nobody loses their hotkeys.
+- New: a small client plugin, "Server Settings", sets the values in the players' game. The manager adds it to the player pack and to what NarcoNet sends, but only when there is something to send.
+- Changed: **Check for updates** now always asks the Forge again, at most once a minute. Before, a click within five minutes of the last check did nothing.
+- Changed: while the page is open, the manager checks for updates every 30 minutes instead of every 2 hours.
+- New: the page shows when it last checked and how many updates there are.
+
 ## 1.5.0
 
 - New: SPT Server Manager without Docker, as a download for Windows and one for Linux. Extract it, start it, and a page in the browser sets everything up: a new SPT server, or an SPT folder that you already have. See "Without Docker" in the readme.

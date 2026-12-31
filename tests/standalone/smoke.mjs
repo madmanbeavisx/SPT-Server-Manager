@@ -204,6 +204,18 @@ async function run() {
   const after = await waitUntil('running', 300 * seconds);
   check('a mod from the Forge is installed', !after.lastError && await access(join(user, 'mods', someMod.folder)).then(() => true, () => false), after.lastError);
 
+  const cfg = 'BepInEx/config/com.smoke.cfg';
+  const looked = await (await fetch(`http://127.0.0.1:${web}/api/client-settings/upload?name=com.smoke.cfg`, {
+    method: 'POST', body: '[General]\nShared = 1\n', headers: { cookie, 'X-Manager': '1', 'Content-Type': 'application/octet-stream' },
+  })).json();
+  await api('POST', '/api/client-settings/upload/apply', { id: looked.id });
+  const { version, text } = await api('GET', `/api/client-settings/file?path=${cfg}`);
+  const sent = await api('POST', '/api/client-settings/save',
+    { path: cfg, version, text, choices: [{ section: 'General', key: 'Shared', choice: 'must' }] });
+  const pack = Buffer.from(await (await send('GET', `/pack/${after.packCode}`)).arrayBuffer());
+  check('the player pack has the client settings', sent.trouble === null && ['plugins/ServerSettings/rules.json',
+    'plugins/ServerSettings/ServerSettings.dll', 'patchers/ServerSettings/ServerSettings.Patcher.dll'].every(path => pack.includes(`BepInEx/${path}`)), sent.trouble);
+
   check('SPT makes a profile', await registerProfile() === 200);
   await waitFor('SPT saves the new profile', 60 * seconds, async () => (await profiles()).length > 0);
   await restart(); // SPT completes a new profile when it first loads it.

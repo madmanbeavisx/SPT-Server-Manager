@@ -22,6 +22,9 @@ assemble() { # <folder> <system>
     # The Forge only takes a download that has server mods in this folder.
     mkdir -p "$1/SPT_Runtime/user/mods"
     mv "$1/app/save-on-close" "$1/SPT_Runtime/user/mods/spt-server-manager"
+    # And client mods only in this one.
+    mv "$1/app/server-settings/BepInEx" "$1/BepInEx"
+    rmdir "$1/app/server-settings"
     : >"$1/app/standalone" # Tells the program that it is not in a container.
     cp /texts/LICENSE.md /texts/NOTICE.txt "$1/"
 }

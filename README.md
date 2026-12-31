@@ -149,7 +149,7 @@ To use another port for the page, change the **left** number in `compose.yaml`, 
 
 ## Tabs and cards
 
-The page has the tabs Server, Mods, Files and Stats, and one each for NarcoNet and SVM if they are installed. In a wide window you can drag a card by its title and resize it from its lower right corner. The **⋯** button on a card does the same with the keyboard. Each browser remembers its own layout, and **Reset layout** puts back the open tab. In a narrow window, such as on a phone, the cards are below each other.
+The page has the tabs Server, Mods, Client mods, Files and Stats, and one each for NarcoNet and SVM if they are installed. In a wide window you can drag a card by its title and resize it from its lower right corner. The **⋯** button on a card does the same with the keyboard. Each browser remembers its own layout, and **Reset layout** puts back the open tab. In a narrow window, such as on a phone, the cards are below each other.
 
 ## Players online
 
@@ -158,6 +158,28 @@ The **Stats** tab shows how many players are online, with their level and the ma
 ## Server usage
 
 The **Stats** tab shows how busy the processor is, and how much memory and storage are used. The first number in each line is for the whole computer. With Docker Desktop on Windows, that is Docker's own Linux system. The sizes of profiles, mods and backups are measured every 5 minutes.
+
+## Client mods
+
+On the **Client mods** tab you decide the settings of client mods for all players, such as what Dynamic Maps shows.
+
+1. Start your own game once with the mod and set it up as you like it.
+2. Click **Upload settings** and choose the mod's file from `BepInEx/config` in your game, or drop it on the page. You can also upload other text files of up to 1 MB, or a zip or 7z with `BepInEx` inside.
+3. Choose what players get for each setting, then click **Save and send**. SPT does not restart.
+
+| Choice | What players get |
+| --- | --- |
+| **Must match** | Your value, at every start. If a player changes it in the game, it is put back. |
+| **Starting value** | Your value once. After that they can change it. **Give it to everyone again** sets it one more time. |
+| **Player's own** | Nothing. All settings start like this. |
+
+- Settings files that are not a `.cfg` in `BepInEx/config` can only be sent whole. In `BepInEx/config` they then replace the player's file at every start. In other folders they do so when the player extracts the new pack or NarcoNet sends them.
+- Players get changes with the new player pack, or from NarcoNet at their next game start. If NarcoNet is set to hold the plugin back, the tab says so.
+- The small plugin **Server Settings** does this in the players' game. It comes with the player pack by itself, only while you send something. If you stop sending, players who use the pack remove the files that the pack lists.
+- If you remove a file here, players keep the values they have and can change them again.
+- **This does not stop cheating.** A player who removes the plugin can change everything again.
+- Fika's own file also holds network settings of one player. Leave those as the player's own.
+- A few mods only use a new value after the game is started again.
 
 ## NarcoNet
 
@@ -248,6 +270,7 @@ Players then need the new address in their launcher. Leave the old server stoppe
 ## Update
 
 - **Mods:** with the buttons on the page. Send players the new pack afterwards.
+  - While the page is open, it looks for updates every 30 minutes. **Check for updates** asks the Forge at once. The Forge itself can take about 5 minutes to show a new version.
 - **The manager:** the page says when there is a new version. Run `docker compose pull`, then `docker compose up -d`, or use [the button](#the-update-panel-button). This restarts SPT. Everything in `data` stays. Do it in the folder you already have: in a new folder, Docker starts a second, empty server.
   - **From 1.0**, once: in `compose.yaml`, replace the four lines from `build:` to `image: spt-server-manager:local` with `image: ghcr.io/madmanbeavisx/spt-server-manager:1`. Keep everything else, then do the same as above.
 - **SPT and Fika:** they come with a new version of the manager, as a pair that was tested together.
@@ -303,11 +326,12 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 ## For developers
 
-- `src/Manager.Core`: Forge client, archives, mod changes and undo, editing files, running SPT. `src/Manager.Web`: API and page. `docker/`: image and scripts. `src/SaveOnClose`: the server mod that saves profiles when SPT closes. It needs SPT's files, so only the image build builds it.
+- `src/Manager.Core`: Forge client, archives, mod changes and undo, editing files, running SPT. `src/Manager.Web`: API and page. `docker/`: image and scripts. `src/SaveOnClose`: the server mod that saves profiles when SPT closes. It needs SPT's files, so only the image build builds it. `src/ServerSettings`: the plugin and the patcher that set client mod settings in the players' game. Each is built by itself, and only needs BepInEx's packages.
 - Unit tests: `dotnet test` (.NET 10). Some only run on Linux.
 - `versions.json` names the tested pair. A job on GitHub (`.github/workflows/versions.yml`) looks every day for a new SPT or Fika, tests small steps such as SPT 5.0.2 with the container tests, and publishes them as a new version. For big ones, such as SPT 5.1, it opens an issue. `dotnet run --project tools/Versions -- find` shows what it would do.
 - The downloads without Docker: `docker build -f docker/Dockerfile --target standalone -o artifacts/standalone .` makes both, on any system with Docker. `tests/standalone/smoke.mjs` tries one for real, and says at its top how. The version of .NET in them is set in `docker/Dockerfile` and is not renewed by itself.
 - Container tests with the real SPT, Fika and Forge, in containers of their own: `docker compose -f compose.yaml -f compose.build.yaml build`, then `node tests/container/smoke.mjs`.
+- `tests/game/game-check.ps1` tries the client parts in a real SPT 5.0 game, without changing it.
 - To run your own build, use the same two files with `up -d --build`. The version of SPT is set in `docker/Dockerfile`.
 - Pushing a tag such as `v1.1.0` publishes the image.
 - The page without SPT: `dotnet run --project src/Manager.Web -- --fake-server` with `ASPNETCORE_ENVIRONMENT=Development`. It needs `MANAGER_PASSWORD`, `SPT_DIR`, `DATA_DIR`, `PRISTINE_CONFIGS` and `SPT_VERSION`.

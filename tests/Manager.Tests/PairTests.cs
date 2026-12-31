@@ -72,12 +72,14 @@ public sealed class PairTests : IDisposable
         Assert.Equal(Manager.Web.PanelUpdates.Own.ToString(), repository.Version);
         Assert.NotEqual("", repository.NotesOf(repository.Version).Trim());
         Assert.Contains($"<Version>{repository.Version}</Version>", File.ReadAllText(Path.Combine(Source, "src/SaveOnClose/SaveOnClose.csproj")));
+        // The Forge refuses a client plugin with another version than its page.
+        Assert.Contains($"<Version>{repository.Version}</Version>", File.ReadAllText(Path.Combine(Source, "src/ServerSettings/Directory.Build.props")));
     }
 
     [Fact]
     public void Taking_a_pair_changes_every_file()
     {
-        foreach (var file in new[] { "versions.json", "CHANGELOG.md", "docker/Dockerfile", "src/Manager.Core/Manager.Core.csproj", "src/Manager.Web/Manager.Web.csproj", "src/SaveOnClose/SaveOnClose.csproj" })
+        foreach (var file in new[] { "versions.json", "CHANGELOG.md", "docker/Dockerfile", "src/Manager.Core/Manager.Core.csproj", "src/Manager.Web/Manager.Web.csproj", "src/SaveOnClose/SaveOnClose.csproj", "src/ServerSettings/Directory.Build.props" })
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_root, file))!);
             File.Copy(Path.Combine(Source, file), Path.Combine(_root, file));
@@ -93,6 +95,7 @@ public sealed class PairTests : IDisposable
         Assert.Contains("server-csharp:5.0.99@sha256:new AS spt\n", File.ReadAllText(Path.Combine(_root, "docker/Dockerfile")));
         foreach (var name in new[] { "Manager.Core", "Manager.Web", "SaveOnClose" })
             Assert.Contains($"<Version>{version}</Version>", File.ReadAllText(Path.Combine(_root, $"src/{name}/{name}.csproj")));
+        Assert.Contains($"<Version>{version}</Version>", File.ReadAllText(Path.Combine(_root, "src/ServerSettings/Directory.Build.props")));
         Assert.Contains("Fika 3.99.0 instead of", repository.NotesOf(version));
         Assert.DoesNotContain("## ", repository.NotesOf(version));
     }

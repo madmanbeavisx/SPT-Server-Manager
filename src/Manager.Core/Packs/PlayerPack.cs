@@ -23,7 +23,7 @@ public interface IPlayerPack
     void Rebuild(IReadOnlyList<InstalledMod> mods);
 }
 
-public class PlayerPack(ManagerPaths paths) : IPlayerPack
+public class PlayerPack(ManagerPaths paths, IClientExtras? extras = null) : IPlayerPack
 {
     private const int CodeBytes = 32;
     private const string NewLine = "\r\n"; // Players use Windows.
@@ -67,8 +67,8 @@ public class PlayerPack(ManagerPaths paths) : IPlayerPack
     {
         lock (_rebuildLock)
         {
-            var contents = mods.Where(m => m.ClientFiles.Count > 0).ToList();
-            var current = contents.SelectMany(m => m.ClientFiles).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var contents = new ClientFileSet(paths, mods, extras);
+            var current = contents.Paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             Directory.CreateDirectory(paths.Pack);
             var before = _shipped.Load();
@@ -98,21 +98,16 @@ public class PlayerPack(ManagerPaths paths) : IPlayerPack
         }
     }
 
-    private void Write(string target, IReadOnlyList<InstalledMod> mods, IReadOnlyList<string> remove)
+    private static void Write(string target, ClientFileSet contents, IReadOnlyList<string> remove)
     {
         using var zip = new ZipArchive(System.IO.File.Create(target), ZipArchiveMode.Create);
-        foreach (var mod in mods)
-        foreach (var file in mod.ClientFiles)
-            Add(zip, mod, file.Path);
+        contents.Each((source, parts) => zip.CreateEntryFromFile(source, string.Join('/', parts)));
 
-        AddText(zip, "MODS.txt", mods.Select(m => $"{OneLine(m.Name)} {OneLine(m.Version)}").Order(StringComparer.OrdinalIgnoreCase));
+        AddText(zip, "MODS.txt", contents.Names.Select(OneLine).Order(StringComparer.OrdinalIgnoreCase));
         if (remove.Count > 0)
             AddText(zip, "REMOVE-THESE-FILES.txt",
                 remove.Prepend("Delete these files from your SPT folder if you have them. They came with an earlier player pack."));
     }
-
-    private void Add(ZipArchive zip, InstalledMod mod, string path) => ClientFileSource.Use(paths, mod, path,
-        (source, parts) => zip.CreateEntryFromFile(source, string.Join('/', parts)));
 
     private static void AddText(ZipArchive zip, string name, IEnumerable<string> lines)
     {

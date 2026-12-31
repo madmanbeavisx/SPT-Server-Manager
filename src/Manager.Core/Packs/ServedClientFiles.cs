@@ -9,7 +9,7 @@ namespace Manager.Core.Packs;
 /// players, such as NarcoNet, look for it there. The folder is the manager's: whatever else is in it is deleted.
 /// Without <see cref="ManagerPaths.ServedClient"/> this does nothing.
 /// </summary>
-public sealed class ServedClientFiles(ManagerPaths paths) : IModsChanged
+public sealed class ServedClientFiles(ManagerPaths paths, IClientExtras? extras = null) : IModsChanged
 {
     private const string Top = "BepInEx";
 
@@ -37,15 +37,13 @@ public sealed class ServedClientFiles(ManagerPaths paths) : IModsChanged
             {
                 // SPT may be sending these files right now. A file that is missing here is deleted at the players, so
                 // each one is replaced in one step, and the old ones only go when all new ones are there.
-                foreach (var mod in mods)
-                foreach (var file in mod.ClientFiles)
-                    ClientFileSource.Use(paths, mod, file.Path, (source, parts) =>
-                    {
-                        if (parts.Length < 2 || !parts[0].Equals(Top, StringComparison.OrdinalIgnoreCase)) return;
-                        var names = Spelled(parts[1..], spelling);
-                        for (var length = 1; length <= names.Length; length++) wanted.Add(Join(root, names.Take(length)));
-                        Put(source, root, names, incoming);
-                    });
+                new ClientFileSet(paths, mods, extras).Each((source, parts) =>
+                {
+                    if (parts.Length < 2 || !parts[0].Equals(Top, StringComparison.OrdinalIgnoreCase)) return;
+                    var names = Spelled(parts[1..], spelling);
+                    for (var length = 1; length <= names.Length; length++) wanted.Add(Join(root, names.Take(length)));
+                    Put(source, root, names, incoming);
+                });
             }
             finally
             {

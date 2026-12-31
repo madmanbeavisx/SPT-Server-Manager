@@ -62,7 +62,7 @@ internal static class Endpoints
         api.MapPost("/server/restart", async (IServerControl server) => { await server.RestartAsync(); return Done(); });
 
         api.MapGet("/mods", (IInstalledList list) => list.GetAsync());
-        api.MapPost("/updates/check", (IUpdateChecker updates) => { updates.Refresh(); return Done(); });
+        api.MapPost("/updates/check", async (IUpdateChecker updates, IModStore store) => { await updates.CheckNowAsync(store.Load()); return Done(); });
         api.MapGet("/search", SearchAsync);
         api.MapPost("/plan", PlanAsync);
         api.MapPost("/upload", async (string? name, HttpRequest request, IModChanges changes, CancellationToken ct) =>
@@ -99,6 +99,8 @@ internal static class Endpoints
         api.MapPost("/svm/undo", (SvmRequest request, ISvmEditing svm) => svm.UndoAsync(NameOf(request), request.Version ?? ""));
         api.MapPost("/svm/use", async (SvmRequest request, ISvmEditing svm) => { await svm.UseAsync(request.Name); return Done(); });
         api.MapPost("/svm/delete", async (SvmRequest request, ISvmEditing svm) => { await svm.DeleteAsync(NameOf(request)); return Done(); });
+
+        api.MapClientSettings();
 
         api.MapPost("/fika/retry", (IModChanges changes) => { changes.RetryFika(); return Begun(); });
     }

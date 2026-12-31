@@ -1,0 +1,21 @@
+<Project>
+  <!-- The parts of the manager that run in the players' game. They are not in the solution, and need no game files:
+       dotnet build src/ServerSettings/Plugin && dotnet build src/ServerSettings/Patcher -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.6.0</Version>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <RootNamespace>ServerSettings</RootNamespace>
+  </PropertyGroup>
+  <!-- The version for BepInEx, so that it is only written above. -->
+  <Target Name="WriteVersion" BeforeTargets="CoreCompile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)Built.cs" Overwrite="true"
+                      Lines="internal static class Built { public const string Version = &quot;$(Version)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)Built.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

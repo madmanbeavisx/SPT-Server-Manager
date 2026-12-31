@@ -33,6 +33,9 @@ public record ManagerPaths(string SptDir, string DataDir)
     /// <summary>For each file edited on the page, what it was before.</summary>
     public string Edits => Path.Combine(DataDir, "edits");
 
+    /// <summary>Settings of client mods for all players, and what is chosen about them.</summary>
+    public string ClientSettings => Path.Combine(DataDir, "client-settings");
+
     /// <summary>SVM's own English texts, from its author's project.</summary>
     public string SvmEnglish => Path.Combine(DataDir, "svm-english.xaml");
 

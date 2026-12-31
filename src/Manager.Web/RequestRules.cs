@@ -1,3 +1,4 @@
+using Manager.Core.ClientSettings;
 using Manager.Core.Files;
 using Manager.Core.Mods;
 using Microsoft.AspNetCore.Http.Features;
@@ -9,10 +10,17 @@ internal static class RequestRules
 {
     public const int MaxBody = 16 * 1024;
     private const string Api = "/api";
-    private const string Upload = Api + "/upload";
+
+    /// <summary>These take a file as it is, up to a size.</summary>
+    private static readonly (string Path, long MaxBytes, string TooLarge)[] Uploads =
+    [
+        (Api + "/upload", UploadFolder.MaxBytes, UploadFolder.TooLarge),
+        (Api + "/client-settings/upload", SettingsUpload.MaxBytes, SettingsUpload.TooLarge),
+    ];
 
     /// <summary>For a whole file, whose text takes more room as JSON.</summary>
-    private static readonly string[] LargePosts = [Api + "/files/save", Api + "/svm/save", Api + "/svm/import"];
+    private static readonly string[] LargePosts = [Api + "/files/save", Api + "/svm/save", Api + "/svm/import",
+        Api + "/client-settings/preview", Api + "/client-settings/save"];
     private const int MaxFileBody = 4 * FileEditor.MaxBytes;
 
     /// <summary>Comes first, so that every answer gets them.</summary>
@@ -101,9 +109,11 @@ internal static class RequestRules
     public static void UseApiPostRules(this IApplicationBuilder app) => app.UseWhen(IsApi, api => api.Use((context, next) =>
     {
         var request = context.Request;
-        var uploads = HttpMethods.IsPost(request.Method) && request.Path.Equals(Upload, StringComparison.OrdinalIgnoreCase);
-        if (uploads && request.ContentLength > UploadFolder.MaxBytes)
-            return WriteAsync(context, StatusCodes.Status413PayloadTooLarge, UploadFolder.TooLarge);
+        var upload = HttpMethods.IsPost(request.Method)
+            ? Uploads.FirstOrDefault(u => request.Path.Equals(u.Path, StringComparison.OrdinalIgnoreCase)) : default;
+        var uploads = upload.Path is not null;
+        if (uploads && request.ContentLength > upload.MaxBytes)
+            return WriteAsync(context, StatusCodes.Status413PayloadTooLarge, upload.TooLarge);
         var limit = LargePosts.Any(path => request.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) ? MaxFileBody : MaxBody;
         if (!uploads && request.ContentLength > limit) return RefuseAsync(StatusCodes.Status413PayloadTooLarge);
         if (HttpMethods.IsPost(request.Method))
@@ -112,7 +122,7 @@ internal static class RequestRules
             if (!HasType(request, uploads ? "application/octet-stream" : "application/json")) return RefuseAsync(StatusCodes.Status415UnsupportedMediaType);
         }
         if ((uploads || limit > MaxBody) && context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body)
-            body.MaxRequestBodySize = uploads ? UploadFolder.MaxBytes : limit;
+            body.MaxRequestBodySize = uploads ? upload.MaxBytes : limit;
         return next(context);
 
         Task RefuseAsync(int code)

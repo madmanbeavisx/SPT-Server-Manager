@@ -91,6 +91,10 @@ public sealed class SyncSettings(ManagerPaths paths, IModStore store)
             config.Entries(list, mods).Select(entry => new SyncEntryView(entry.Path, entry.Note, entry.Lock)).ToList();
     }
 
+    /// <summary>Whether every player gets the file with this path, by the given settings.</summary>
+    public static bool IsSent(string text, string path) =>
+        new SyncConfig(text).SendingOf(new SyncMod(path, [path], false)) == Sending.Everyone;
+
     /// <summary>The text with the change made.</summary>
     public string Change(string text, SyncChange change)
     {

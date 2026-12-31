@@ -3,6 +3,7 @@ This download contains:
 SPT Server Manager, https://github.com/madmanbeavisx/SPT-Server-Manager
   Under the MIT licence, see LICENSE.md next to this file. It uses SharpCompress and YamlDotNet, also MIT.
   Its page uses GridStack, https://gridstackjs.com, also MIT. See gridstack-LICENSE.txt in app/wwwroot/lib.
+  Its client plugin Server Settings runs in BepInEx, https://github.com/BepInEx/BepInEx, which is not in here.
 
 .NET and ASP.NET Core by Microsoft, https://dotnet.microsoft.com, unchanged, in the folder "dotnet"
   Under the MIT licence. See LICENSE.txt and ThirdPartyNotices.txt in that folder.

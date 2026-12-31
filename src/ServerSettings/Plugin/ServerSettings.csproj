@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../BepInEx.props" />
+  <ItemGroup>
+    <Compile Include="../Shared/Rules.cs" LinkBase="Shared" />
+  </ItemGroup>
+</Project>

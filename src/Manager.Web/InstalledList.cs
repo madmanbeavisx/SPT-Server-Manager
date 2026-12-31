@@ -8,7 +8,9 @@ internal sealed record InstalledRow(
     IReadOnlyList<int> Ids, string Name, string Version, string? Url, bool Server, bool Client,
     bool BuiltIn, string? Update, bool Unsupported, string? Note, bool Uploaded, bool Untested = false);
 
-internal sealed record InstalledMods(IReadOnlyList<InstalledRow> Mods, IReadOnlyList<string> ByHand, string? UpdatesError);
+/// <param name="UpdatesChecked">When the Forge last said which updates there are.</param>
+internal sealed record InstalledMods(
+    IReadOnlyList<InstalledRow> Mods, IReadOnlyList<string> ByHand, string? UpdatesError, DateTimeOffset? UpdatesChecked);
 
 internal interface IInstalledList
 {
@@ -31,7 +33,7 @@ internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChe
             .Where(m => !FikaMods.Contains(m.ModId))
             .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
             .Select(m => Row([m.ModId], m.Name, [m], news.Report, UpdateOf(m, news.Report), null)));
-        return new InstalledMods(rows, byHand, news.Error);
+        return new InstalledMods(rows, byHand, news.Error, news.Checked);
     }
 
     // The two only change together, so an update needs one version for both.

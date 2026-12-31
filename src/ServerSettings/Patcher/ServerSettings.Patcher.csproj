@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="../Shared/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Only to compile. The game has its own. -->
+    <PackageReference Include="BepInEx.Preloader.Core" Version="6.0.0-be.794" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

@@ -389,20 +389,37 @@ public sealed class ForgeClientTests : IDisposable
     }
 
     [Fact]
-    public async Task Answers_older_than_five_minutes_are_asked_for_again_after_a_refresh()
+    public async Task Answers_older_than_a_minute_are_asked_for_again_after_a_refresh()
     {
         var client = Client();
         _forge.Reply = _ => Fixture("forge-search.json");
         await client.SearchAsync("a", "5.0.0", _ct);
 
-        _time.Advance(TimeSpan.FromMinutes(4));
+        _time.Advance(TimeSpan.FromSeconds(59));
         client.Refresh();
         await client.SearchAsync("a", "5.0.0", _ct);
         Assert.Single(_forge.Requests);
 
-        _time.Advance(TimeSpan.FromMinutes(1));
+        _time.Advance(TimeSpan.FromSeconds(1));
         client.Refresh();
         await client.SearchAsync("a", "5.0.0", _ct);
+        Assert.Equal(2, _forge.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Updates_are_kept_for_half_an_hour()
+    {
+        var client = Client();
+        _forge.Reply = _ => Fixture("forge-updates.json");
+        var installed = new Dictionary<int, string> { [164] = "1.4.8" };
+        await client.GetUpdatesAsync(installed, "5.0.0", _ct);
+
+        _time.Advance(TimeSpan.FromMinutes(29));
+        await client.GetUpdatesAsync(installed, "5.0.0", _ct);
+        Assert.Single(_forge.Requests);
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await client.GetUpdatesAsync(installed, "5.0.0", _ct);
         Assert.Equal(2, _forge.Requests.Count);
     }
 

@@ -9,6 +9,7 @@
 <script src="lib/gridstack.js" defer></script>
 <script src="layout.js" defer></script>
 <script src="svm.js" defer></script>
+<script src="clientmods.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -40,6 +41,7 @@
       <div role="tablist" aria-label="Parts of the panel">
         <button type="button" role="tab" id="tab-server" aria-controls="panel-server">Server</button>
         <button type="button" role="tab" id="tab-mods" aria-controls="panel-mods">Mods</button>
+        <button type="button" role="tab" id="tab-clientmods" aria-controls="panel-clientmods">Client mods</button>
         <button type="button" role="tab" id="tab-files" aria-controls="panel-files">Files</button>
         <button type="button" role="tab" id="tab-stats" aria-controls="panel-stats">Stats</button>
         <button type="button" role="tab" id="tab-narconet" aria-controls="panel-narconet" hidden>NarcoNet</button>
@@ -115,7 +117,7 @@
       <div class="grid-stack-item" gs-id="installed" gs-x="0" gs-y="0" gs-w="7" gs-h="18" gs-min-w="3" gs-min-h="4">
       <section class="grid-stack-item-content">
         <div class="title"><h2>Installed mods</h2><button id="check-updates" >Check for updates</button><button id="update-all" data-change hidden>Update all</button></div>
-        <p id="mods-note" class="muted" hidden></p>
+        <p id="mods-note" class="muted" role="status" hidden></p>
         <ul id="mods"></ul>
       </section>
       </div>
@@ -133,6 +135,70 @@
           <button id="upload" type="button">Upload a mod</button>
           <input id="upload-file" type="file" accept=".zip,.7z" aria-label="Mod to upload" hidden>
           <span class="muted">A zip or 7z of up to 1 GB, with <code>user/mods</code> or <code>BepInEx</code> inside.</span>
+        </div>
+      </section>
+      </div>
+    </div>
+    <div id="panel-clientmods" role="tabpanel" aria-labelledby="tab-clientmods" data-cards="clientmods" hidden>
+      <div class="grid-stack-item" gs-id="client-files" gs-x="0" gs-y="0" gs-w="4" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content" id="client-files">
+        <h2>Settings for players</h2>
+        <p class="muted">Give everyone the same settings for client mods, such as Dynamic Maps.</p>
+        <div class="upload">
+          <button id="client-upload" type="button" data-change>Upload settings</button>
+          <input id="client-upload-file" type="file" multiple aria-label="Settings to upload" hidden>
+          <span class="muted">Or drop files here: <code>.cfg</code>, <code>.json</code> and other text files, or a zip or 7z with <code>BepInEx</code> inside.</span>
+        </div>
+        <p id="client-files-error" class="error" role="alert"></p>
+        <p id="client-files-note" class="muted" role="status"></p>
+        <p id="client-warning" class="warn"></p>
+        <p id="client-empty" hidden>There are no files yet. Start the game once with the mod, set it up as you like it, then take its file from <code>BepInEx/config</code> in your own game.</p>
+        <ul id="client-list"></ul>
+        <p class="muted">This keeps settings the same among friends. It does not stop cheating.</p>
+      </section>
+      </div>
+      <div class="grid-stack-item" gs-id="client-editor" gs-x="4" gs-y="0" gs-w="8" gs-h="18" gs-min-w="4" gs-min-h="6">
+      <section class="grid-stack-item-content" id="client-editor">
+        <h2>Edit settings</h2>
+        <p id="client-none" class="muted">Choose a file to edit it.</p>
+        <div id="client-open" hidden>
+          <p><span id="client-name" class="name"></span> <span id="client-place" class="muted"></span></p>
+          <div class="buttons">
+            <button id="client-save" type="button" class="main" data-change>Save and send</button>
+            <button id="client-undo" type="button" data-change>Undo last save</button>
+            <a id="client-download" class="button" download>Download</a>
+            <button id="client-remove" type="button" data-change>Remove</button>
+          </div>
+          <p id="client-unsaved" class="warn" role="status"></p>
+          <p id="client-error" class="error" role="alert"></p>
+          <p id="client-note" class="muted" role="status"></p>
+          <div id="client-views" class="buttons" role="group" aria-label="View">
+            <button id="client-as-settings" type="button">Settings</button>
+            <button id="client-as-text" type="button">Text</button>
+          </div>
+          <div id="client-settings-view">
+            <p class="muted"><b>Must match</b> is put back whenever a player changes it. <b>Starting value</b> is set once, then players can change it. <b>Player's own</b> is not sent.</p>
+            <div id="client-tools" class="row">
+              <input id="client-search" type="search" aria-label="Search the settings" placeholder="Search the settings" autocomplete="off">
+              <select id="client-all" aria-label="Set all shown settings to">
+                <option value="">Set all shown to…</option>
+                <option value="must">Must match</option>
+                <option value="start">Starting value</option>
+                <option value="own">Player's own</option>
+              </select>
+            </div>
+            <p id="client-found" class="muted" role="status"></p>
+            <div id="client-settings"></div>
+            <div id="client-gone" hidden>
+              <h3>Not in this file any more</h3>
+              <p class="muted">The mod may have renamed or removed these. Players do not get them.</p>
+              <ul id="client-gone-list" class="paths"></ul>
+            </div>
+          </div>
+          <div id="client-text-view" hidden>
+            <p id="client-whole"><label><input id="client-send" type="checkbox"> <span id="client-send-text"></span></label></p>
+            <textarea id="client-text" aria-labelledby="client-name" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+          </div>
         </div>
       </section>
       </div>
@@ -293,6 +359,16 @@
   </div>
 </dialog>
 
+<dialog id="client-dialog" aria-labelledby="client-dialog-title">
+  <h2 id="client-dialog-title"></h2>
+  <ul id="client-dialog-list"></ul>
+  <p id="client-dialog-note" class="muted"></p>
+  <p id="client-dialog-error" class="error" role="alert"></p>
+  <div class="buttons">
+    <button id="client-dialog-yes" type="button" class="main"></button>
+    <button id="client-dialog-no" type="button">Cancel</button>
+  </div>
+</dialog>
 <dialog id="picker" aria-labelledby="picker-title">
   <h2 id="picker-title"></h2>
   <nav id="picker-way" aria-label="Folder"></nav>

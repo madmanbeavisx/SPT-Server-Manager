@@ -1,5 +1,6 @@
 using Manager.Core;
 using Manager.Core.Archives;
+using Manager.Core.ClientSettings;
 using Manager.Core.Files;
 using Manager.Core.Forge;
 using Manager.Core.Host;
@@ -95,9 +96,16 @@ internal static class Services
             return new UploadFolder(s.GetRequiredService<ManagerPaths>(), text => log.LogWarning("{Text}", text));
         });
         services.AddSingleton<UploadPlanner>();
+        services.AddSingleton<SettingsUpload>();
+        services.AddSingleton<IClientSettingsEditing, ClientSettingsEditing>();
+        services.AddSingleton<ClientSettingsStore>();
+        services.AddSingleton<IClientExtras>(s => new ServerSettingsFiles(
+            s.GetRequiredService<ClientSettingsStore>(), s.GetRequiredService<ManagerPaths>(),
+            Settings(s).Standalone?.Root ?? Path.Combine(AppContext.BaseDirectory, "server-settings")));
         services.AddSingleton<IPlayerPack, PlayerPack>();
         services.AddSingleton<IModsChanged>(s => new ModsChangedGroup(
-            new PackRebuilder(s.GetRequiredService<IPlayerPack>()), new ServedClientFiles(s.GetRequiredService<ManagerPaths>())));
+            new PackRebuilder(s.GetRequiredService<IPlayerPack>()),
+            new ServedClientFiles(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<IClientExtras>())));
         services.AddSingleton<ChangeRunner>();
         services.AddSingleton(s => new FileEditor(s.GetRequiredService<ManagerPaths>(),
         [

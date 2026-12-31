@@ -12,6 +12,14 @@ COPY src/ ./
 COPY versions.json /
 RUN dotnet publish Manager.Web --no-restore -c Release -o /app -p:UseAppHost=false
 
+# The two parts that run in the players' game. They only need BepInEx to compile.
+RUN dotnet build ServerSettings/Plugin -c Release -o /server-settings/plugin \
+    && dotnet build ServerSettings/Patcher -c Release -o /server-settings/patcher \
+    && install -D -m 0644 /server-settings/plugin/ServerSettings.dll \
+        /app/server-settings/BepInEx/plugins/ServerSettings/ServerSettings.dll \
+    && install -D -m 0644 /server-settings/patcher/ServerSettings.Patcher.dll \
+        /app/server-settings/BepInEx/patchers/ServerSettings/ServerSettings.Patcher.dll
+
 # The manager's own server mod. It needs SPT's files.
 COPY --from=spt /opt/spt/SPTarkov.Server.Core.dll /opt/spt/SPTarkov.Common.dll /opt/spt/SPTarkov.DI.dll /opt/spt/SemanticVersioning.dll /spt/
 RUN dotnet build SaveOnClose -c Release -p:SptServerDir=/spt -o /save-on-close \

@@ -22,7 +22,8 @@ public class ForgeClient : IForgeClient
 
     // What the Forge asks of its users. It does not say how long a ban lasts, so the day is a guess.
     private static readonly TimeSpan Life = TimeSpan.FromHours(2);
-    private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan UpdatesLife = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Blocked = TimeSpan.FromHours(1);
     private static readonly TimeSpan Banned = TimeSpan.FromDays(1);
     private static readonly int[] RetrySeconds = [5, 10, 20, 40];
@@ -112,7 +113,7 @@ public class ForgeClient : IForgeClient
                 data.Updates.ToDictionary(u => u.CurrentVersion.ModId, u => ToVersion(u.RecommendedVersion)),
                 data.BlockedUpdates.ToDictionary(b => b.CurrentVersion.ModId, Reason),
                 data.IncompatibleWithSpt.Select(m => m.ModId).ToHashSet()),
-            ct);
+            ct, life: UpdatesLife);
     }
 
     public void Refresh()
@@ -245,12 +246,12 @@ public class ForgeClient : IForgeClient
     }
 
     private async Task<TResult> ReadAsync<TResult, TData>(
-        string path, Func<TData, TResult> map, CancellationToken ct, TResult? ifNotFound = null, bool extra = false)
+        string path, Func<TData, TResult> map, CancellationToken ct, TResult? ifNotFound = null, bool extra = false, TimeSpan? life = null)
         where TResult : class
     {
         ct.ThrowIfCancellationRequested();
         var now = _time.GetUtcNow();
-        if (_cache.TryGetValue(path, out var kept) && now - kept.Since < Life) return (TResult)kept.Value;
+        if (_cache.TryGetValue(path, out var kept) && now - kept.Since < (life ?? Life)) return (TResult)kept.Value;
 
         using var response = await SendAsync(new Uri(BaseAddress + path), HttpCompletionOption.ResponseContentRead, ct, extra);
         if (response.StatusCode == HttpStatusCode.NotFound && ifNotFound is not null) return Keep(ifNotFound);

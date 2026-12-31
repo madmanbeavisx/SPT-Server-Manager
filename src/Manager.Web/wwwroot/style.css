@@ -183,6 +183,35 @@ textarea { display: block; width: 100%; resize: vertical; padding: .5rem .6rem; 
 .svm-off .svm-label, .svm-off label, .svm-off h4 { color: var(--muted); }
 .svm-off input, .svm-off select, .svm-off textarea { opacity: .7; }
 @container (max-width: 44rem) { .svm-row:has(> .svm-help) > .svm-fields:first-child { flex: 1 1 0; } }
+/* Client mods. */
+#client-files .upload { margin: 0 0 .75rem; }
+#client-files .body > p { margin: 0 0 .75rem; }
+#client-list { margin-bottom: .75rem; }
+.client-file { width: 100%; flex-direction: column; align-items: flex-start; gap: 0; margin-bottom: .4rem; text-align: left; overflow-wrap: anywhere; }
+.client-file span { max-width: 100%; font-size: .9rem; }
+.client-file .name { font-size: 1rem; }
+.client-file[aria-current] { border-color: var(--accent); background: var(--page); }
+.client-drop section { border: 2px dashed var(--accent); }
+#client-open > * { margin: 0 0 .75rem; }
+#client-open > p:first-child { overflow-wrap: anywhere; }
+#client-open p:empty { display: none; }
+#client-views button[aria-pressed=true] { border-color: var(--accent); font-weight: 600; }
+#client-tools { margin-bottom: .75rem; }
+#client-tools input { flex-grow: 2; }
+#client-settings h3, #client-gone h3 { margin: 1rem 0 .25rem; font-size: 1rem; }
+.client-setting { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--line); }
+.client-about { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.client-about p { margin: 0; font-size: .9rem; white-space: pre-line; }
+.client-fields { flex: 1 1 20rem; display: flex; flex-wrap: wrap; gap: .5rem; min-width: 0; }
+.client-fields > * { flex: 1 1 8rem; }
+.client-setting > .error { flex: 1 0 100%; }
+[aria-invalid=true] { border-color: var(--bad); }
+#client-whole label { display: inline-flex; gap: .5rem; align-items: center; }
+#client-text { height: 26rem; background: var(--page); font: .85rem/1.45 ui-monospace, Consolas, monospace; }
+#client-dialog-list { list-style: none; padding: 0; }
+#client-dialog-list li { padding: .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#client-dialog-list li p { margin: 0; font-size: .9rem; }
+#client-dialog .error:not(:empty) { margin-bottom: .75rem; }
 /* The setup page of the version without Docker. */
 #setup { max-width: 38rem; margin: 0 auto; padding: 2rem 1rem; }
 #setup h1 { margin-bottom: 1rem; }

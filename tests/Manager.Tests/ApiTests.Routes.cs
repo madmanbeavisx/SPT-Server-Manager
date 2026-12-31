@@ -613,7 +613,7 @@ public sealed partial class ApiTests
 
         var answer = (await app.GetAsync("mods")).Json;
 
-        Assert.Equal(["mods", "byHand", "updatesError"], Names(answer));
+        Assert.Equal(["mods", "byHand", "updatesError", "updatesChecked"], Names(answer));
         var mods = Items(answer, "mods");
         Assert.All(mods, m => Assert.Equal(
             ["ids", "name", "version", "url", "server", "client", "builtIn", "update", "unsupported", "note", "uploaded", "untested"], Names(m)));
@@ -684,7 +684,7 @@ public sealed partial class ApiTests
         Assert.Equal((null, "1.1.0"), await LookAsync());
         Assert.Equal(2, app.Forge.UpdateChecks);
 
-        app.Time.Advance(TimeSpan.FromMinutes(119));
+        app.Time.Advance(TimeSpan.FromMinutes(29));
         await LookAsync();
         Assert.Equal(2, app.Forge.UpdateChecks);
         app.Time.Advance(TimeSpan.FromMinutes(1));
@@ -713,6 +713,49 @@ public sealed partial class ApiTests
         var mods = Items((await app.GetAsync("mods")).Json, "mods");
         Assert.Contains(mods, m => Text(m, "update") == "1.1.0");
         Assert.Equal((2, 1), (app.Forge.UpdateChecks, app.Forge.Refreshes));
+    }
+
+    [Fact]
+    public async Task The_page_is_told_when_updates_were_last_checked()
+    {
+        var app = await App().WithFika(Installed(1, "One")).SignedInAsync();
+        async Task<DateTimeOffset?> CheckedAsync() =>
+            Text((await app.GetAsync("mods")).Json, "updatesChecked") is { } time ? DateTimeOffset.Parse(time) : null;
+
+        var first = app.Time.GetUtcNow();
+        Assert.Equal(first, await CheckedAsync());
+
+        app.Time.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(first, await CheckedAsync());
+
+        await app.PostAsync("updates/check");
+        Assert.Equal(first + TimeSpan.FromMinutes(10), await CheckedAsync());
+
+        // A failed check is not a check.
+        app.Time.Advance(TimeSpan.FromMinutes(10));
+        app.Forge.Down = true;
+        await app.PostAsync("updates/check");
+        Assert.Equal(first + TimeSpan.FromMinutes(10), await CheckedAsync());
+    }
+
+    [Fact]
+    public async Task Checking_at_once_waits_for_a_slow_Forge()
+    {
+        var app = await App().WithFika(Installed(1, "One")).SignedInAsync();
+        await app.GetAsync("mods");
+        var hold = new Hold();
+        app.Forge.OnUpdates = hold.WaitAsync;
+        app.Forge.Updates[1] = ApiForge.Version(1, "1.1.0");
+
+        var asked = app.PostAsync("updates/check");
+        await app.Time.TimerStarted(TimeSpan.FromSeconds(20));
+        app.Time.Advance(TimeSpan.FromSeconds(10));
+        await Task.Delay(100);
+        Assert.False(asked.IsCompleted);
+        hold.Release();
+
+        Assert.Equal(HttpStatusCode.OK, (await asked).Code);
+        Assert.Contains(Items((await app.GetAsync("mods")).Json, "mods"), m => Text(m, "update") == "1.1.0");
     }
 
     [Fact]

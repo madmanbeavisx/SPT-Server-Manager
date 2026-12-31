@@ -4,15 +4,16 @@ using Manager.Core.Mods;
 namespace Manager.Web;
 
 /// <summary>What is known about updates. Error says why that may be nothing or old.</summary>
-internal sealed record UpdateNews(UpdateReport? Report, string? Error);
+/// <param name="Checked">When the Forge last answered.</param>
+internal sealed record UpdateNews(UpdateReport? Report, string? Error, DateTimeOffset? Checked = null);
 
 internal interface IUpdateChecker
 {
     /// <summary>Checks if it is time to, but does not wait long for the Forge.</summary>
     Task<UpdateNews> GetAsync(IReadOnlyList<InstalledMod> installed);
 
-    /// <summary>Makes the next look ask the Forge again.</summary>
-    void Refresh();
+    /// <summary>Asks the Forge again now, and waits until it has answered or was given up. For a user who asks for it.</summary>
+    Task CheckNowAsync(IReadOnlyList<InstalledMod> installed);
 }
 
 /// <summary>
@@ -23,7 +24,7 @@ internal sealed class UpdateChecker(
     IForgeClient forge, ManagerSettings settings, TimeProvider time, UserText text,
     IHostApplicationLifetime lifetime, ILogger<UpdateChecker> log) : IUpdateChecker
 {
-    private static readonly TimeSpan Every = TimeSpan.FromHours(2);
+    private static readonly TimeSpan Every = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan AfterFailure = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
 
@@ -35,18 +36,7 @@ internal sealed class UpdateChecker(
         var versions = UploadedMods.ForgeVersions(installed);
         if (versions.Count == 0) return new UpdateNews(null, null);
 
-        var key = string.Join(',', versions.OrderBy(m => m.Key).Select(m => $"{m.Key}:{m.Value}"));
-        Entry entry;
-        Task check;
-        lock (_lock)
-        {
-            if (_entry.Key != key) _entry = new Entry(key);
-            entry = _entry;
-            if (entry.Check.IsCompleted && time.GetUtcNow() >= entry.Next)
-                entry.Check = Task.Run(() => CheckAsync(entry, versions));
-            check = entry.Check;
-        }
-
+        var (entry, check) = Begin(versions, now: false);
         try
         {
             await check.WaitAsync(Patience, time);
@@ -59,13 +49,28 @@ internal sealed class UpdateChecker(
         lock (_lock)
             return entry is { Report: null, Error: null }
                 ? new UpdateNews(null, "Still checking for updates. Reload the page in a moment.")
-                : new UpdateNews(entry.Report, entry.Error);
+                : new UpdateNews(entry.Report, entry.Error, entry.Checked);
     }
 
-    public void Refresh()
+    public async Task CheckNowAsync(IReadOnlyList<InstalledMod> installed)
     {
         forge.Refresh();
-        lock (_lock) _entry.Next = default;
+        var versions = UploadedMods.ForgeVersions(installed);
+        if (versions.Count > 0) await Begin(versions, now: true).Check;
+    }
+
+    // Starts a check if it is time to, or now. One that already runs is not started again.
+    private (Entry Entry, Task Check) Begin(IReadOnlyDictionary<int, string> versions, bool now)
+    {
+        var key = string.Join(',', versions.OrderBy(m => m.Key).Select(m => $"{m.Key}:{m.Value}"));
+        lock (_lock)
+        {
+            if (_entry.Key != key) _entry = new Entry(key);
+            var entry = _entry;
+            if (entry.Check.IsCompleted && (now || time.GetUtcNow() >= entry.Next))
+                entry.Check = Task.Run(() => CheckAsync(entry, versions));
+            return (entry, entry.Check);
+        }
     }
 
     // Never fails.
@@ -75,7 +80,8 @@ internal sealed class UpdateChecker(
         {
             var report = await ForgeLimit.RunAsync(ForgeLimit.Usual, time, lifetime.ApplicationStopping,
                 ct => forge.GetUpdatesAsync(versions, settings.SptVersion, ct));
-            lock (_lock) (entry.Report, entry.Error, entry.Next) = (report, null, time.GetUtcNow() + Every);
+            var done = time.GetUtcNow();
+            lock (_lock) (entry.Report, entry.Error, entry.Checked, entry.Next) = (report, null, done, done + Every);
         }
         catch (Exception e)
         {
@@ -92,6 +98,7 @@ internal sealed class UpdateChecker(
         public Task Check { get; set; } = Task.CompletedTask;
         public DateTimeOffset Next { get; set; }
         public UpdateReport? Report { get; set; }
+        public DateTimeOffset? Checked { get; set; }
         public string? Error { get; set; }
     }
 }

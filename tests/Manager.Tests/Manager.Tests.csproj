@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The part that works in the players' game, without BepInEx. -->
+    <Compile Include="..\..\src\ServerSettings\Shared\RuleApplier.cs" Link="RuleApplier.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

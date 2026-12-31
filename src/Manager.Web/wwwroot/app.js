@@ -8,6 +8,7 @@ const verbs = { install: 'Install', update: 'Update', remove: 'Remove' };
 
 let status = null;
 let mods = [];
+let shownMods = ''; // What the list on the page was made from.
 let modsOld = true; // Until the list has been loaded after the last change.
 let planning = false;
 let upload = null; // The request that is sending a file.
@@ -54,11 +55,12 @@ function button(text, label, action) {
   return node;
 }
 
+// A file is sent as it is, anything else as JSON.
 async function api(path, body) {
   const options = body === undefined ? {} : {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Manager': '1' },
-    body: JSON.stringify(body),
+    headers: { 'Content-Type': body instanceof Blob ? 'application/octet-stream' : 'application/json', 'X-Manager': '1' },
+    body: body instanceof Blob ? body : JSON.stringify(body),
   };
   let response;
   try {
@@ -99,6 +101,7 @@ function showSignIn() {
   upload?.abort();
   if ($('confirm').open) $('confirm').close();
   if ($('picker').open) $('picker').close();
+  if ($('client-dialog').open) $('client-dialog').close();
   $('app').hidden = true;
   $('signin').hidden = false;
   $('password').focus();
@@ -181,6 +184,12 @@ async function loadMods() {
   const data = await api('mods');
   if (number !== modsNumber) return;
   mods = data.mods;
+  showUpdateCheck(data);
+  loadVersions().catch(() => {}); // The hourly check tries again.
+  // The list is looked at every few minutes. If nothing changed, it is left alone for whoever is using it.
+  const list = JSON.stringify([data.mods, data.byHand]);
+  if (list === shownMods) return;
+  shownMods = list;
   $('mods').replaceChildren(
     ...mods.map(mod => row(
       mod,
@@ -192,10 +201,21 @@ async function loadMods() {
       ].filter(Boolean))),
     ...data.byHand.map(name => row({ name }, ['added by hand'], '', [])));
   $('update-all').hidden = mods.filter(forAll).length < 2;
-  $('mods-note').textContent = data.updatesError ?? '';
-  $('mods-note').hidden = !data.updatesError;
-  loadVersions().catch(() => {}); // The hourly check tries again.
   if (status) showStatus();
+}
+
+function showUpdateCheck({ updatesError, updatesChecked }) {
+  const count = mods.filter(mod => mod.update).length;
+  let checked = '';
+  if (updatesChecked) {
+    const time = new Date(updatesChecked);
+    const today = time.toDateString() === new Date().toDateString();
+    const when = today ? `at ${time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `on ${time.toLocaleString()}`;
+    checked = `Last checked ${when}: ${count === 0 ? 'no updates' : count === 1 ? '1 update' : `${count} updates`}.`;
+  }
+  const note = [updatesError, checked].filter(Boolean).join(' ');
+  $('mods-note').hidden = !note;
+  setText('mods-note', note);
 }
 
 const listOf = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
@@ -249,6 +269,7 @@ async function loadFiles() {
   showFiles();
   await loadSync();
   await svm.load();
+  await clientMods.load();
 }
 
 function showFiles() {
@@ -400,7 +421,7 @@ function sendFile(file) {
 function isReplaced() {
   ownVersion ??= status.managerVersion;
   if (ownVersion === status.managerVersion) return false;
-  if (unsaved()) {
+  if (unsaved() || clientMods.unsaved()) {
     ownVersion = status.managerVersion;
     showNotice('message', 'The panel was updated. Save or copy your changes to the open file, then reload this page.');
     return false;
@@ -813,16 +834,23 @@ setInterval(() => {
   loadNews().catch(() => {});
   loadVersions().catch(() => {});
 }, 3600_000);
+// The manager itself asks the Forge every half hour, and only while a page wants to know.
+setInterval(() => {
+  if ($('app').hidden || document.hidden || !status || status.busy || modsOld) return;
+  loadMods().catch(() => {});
+}, 300_000);
 
 $('signout').addEventListener('click', () => run(async () => { await api('logout', {}); showSignIn(); }));
 $('fika-retry').addEventListener('click', () => run(() => begin('fika/retry', {})));
 $('check-updates').addEventListener('click', () => run(async () => {
   $('check-updates').disabled = true;
+  $('check-updates').textContent = 'Checking…';
   try {
     await api('updates/check', {});
     await loadMods();
   } finally {
     $('check-updates').disabled = false;
+    $('check-updates').textContent = 'Check for updates';
   }
 }));
 $('update-all').addEventListener('click', () => plan('update', mods.filter(forAll).flatMap(mod => mod.ids)));
@@ -866,7 +894,7 @@ $('picker-text').addEventListener('input', showChosen);
 $('picker-text').addEventListener('keydown', event => { if (event.key === 'Enter' && !$('picker-add').disabled) addChosen(); });
 $('picker-add').addEventListener('click', addChosen);
 $('picker-cancel').addEventListener('click', () => $('picker').close());
-window.addEventListener('beforeunload', event => { if (unsaved() || svm.unsaved()) event.preventDefault(); });
+window.addEventListener('beforeunload', event => { if (unsaved() || svm.unsaved() || clientMods.unsaved()) event.preventDefault(); });
 $('confirm-no').addEventListener('click', () => $('confirm').close());
 $('confirm-yes').addEventListener('click', () => {
   $('confirm').close();
@@ -902,6 +930,7 @@ document.addEventListener('tabchange', () => {
 });
 
 svm.listen();
+clientMods.listen();
 layout.start();
 showApp();
 pollUsage();

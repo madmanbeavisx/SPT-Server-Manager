@@ -20,7 +20,8 @@ stay. If it starts with the computer:
   sudo systemctl stop spt-server-manager     before
   sudo systemctl start spt-server-manager    after
 
-"SPT_Runtime" only holds a small server mod of the manager, which it puts into your SPT by itself. Leave it there.
+"SPT_Runtime" only holds a small server mod of the manager, which it puts into your SPT by itself. "BepInEx" only holds the
+plugin that gives your settings to the players. The manager sends it to them. Leave both there.
 
 To remove everything: run "autostart off" if you used it, stop the manager and delete this folder. That also deletes the
 profiles of an SPT server that the manager set up. In an SPT folder of your own, also delete
