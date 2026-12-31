@@ -19,7 +19,11 @@ internal sealed class ProgramRestart(IHostApplicationLifetime lifetime)
     {
         if (lifetime.ApplicationStopping.IsCancellationRequested) return;
         _asked = true;
-        lifetime.StopApplication();
+        // Wait for startup to finish before stopping, so the host is not disposed mid-StartServer.
+        lifetime.ApplicationStarted.Register(() =>
+        {
+            if (!lifetime.ApplicationStopping.IsCancellationRequested) lifetime.StopApplication();
+        });
     }
 }
 
