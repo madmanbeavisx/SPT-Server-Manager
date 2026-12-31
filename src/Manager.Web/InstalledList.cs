@@ -56,17 +56,17 @@ internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChe
     {
         var blocked = parts.Select(m => report?.Blocked.GetValueOrDefault(m.ModId)).FirstOrDefault(reason => reason is not null);
         return new InstalledRow(
-            ids, name, parts[0].Version, PageOf(ids[0]),
+            ids, name, parts[0].Version, PageOf(parts[0]),
             parts.Any(m => m.ServerFiles.Count > 0), parts.Any(m => m.ClientFiles.Count > 0),
             parts.Any(m => m.BuiltIn), update,
             parts.Any(m => report?.Incompatible.Contains(m.ModId) == true),
             note ?? (blocked is null ? null : $"There is an update, but it cannot be installed: {blocked}"),
-            UploadedMods.Contains(ids[0]));
+            UploadedMods.Contains(ids[0]) && parts[0].Source is null);
     }
 
     private static string? UpdateOf(InstalledMod mod, UpdateReport? report) => report?.Updates.GetValueOrDefault(mod.ModId)?.Version;
 
     // The Forge corrects the last part of the address itself.
-    private static string? PageOf(int modId) =>
-        UploadedMods.Contains(modId) ? null : $"https://sp-mod.com/mod/{modId}/mod";
+    private static string? PageOf(InstalledMod mod) =>
+        mod.Source?.Page ?? (UploadedMods.Contains(mod.ModId) ? null : $"https://sp-mod.com/mod/{mod.ModId}/mod");
 }

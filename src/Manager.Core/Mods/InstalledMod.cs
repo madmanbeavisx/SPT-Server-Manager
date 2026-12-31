@@ -1,3 +1,5 @@
+using Manager.Core.GitHub;
+
 namespace Manager.Core.Mods;
 
 /// <summary>
@@ -6,6 +8,7 @@ namespace Manager.Core.Mods;
 /// </summary>
 public record InstalledFile(string Path, string Sha256);
 
+/// <param name="Source">Where it came from if that is GitHub. Lists from before 1.7 do not have it.</param>
 public record InstalledMod(
     int ModId,
     string Guid,
@@ -15,4 +18,5 @@ public record InstalledMod(
     bool BuiltIn,
     IReadOnlyList<int> DependsOn,
     IReadOnlyList<InstalledFile> ServerFiles,
-    IReadOnlyList<InstalledFile> ClientFiles);
+    IReadOnlyList<InstalledFile> ClientFiles,
+    GitHubSource? Source = null);

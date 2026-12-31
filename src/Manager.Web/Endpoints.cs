@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Manager.Core.Files;
+using Manager.Core.GitHub;
 using Manager.Core.Host;
 using Manager.Core.Mods;
 using Manager.Core.NarcoNet;
@@ -19,6 +20,7 @@ internal static class Endpoints
 
     private sealed record LoginRequest(string? Password);
     private sealed record PlanRequest(string? Kind, int[]? ModIds);
+    private sealed record GitHubRequest(string? Link);
     private sealed record ApplyRequest(Guid PlanId);
 
     private sealed record SaveRequest(string? Path, string? Text, string? Version);
@@ -67,6 +69,11 @@ internal static class Endpoints
         api.MapPost("/plan", PlanAsync);
         api.MapPost("/upload", async (string? name, HttpRequest request, IModChanges changes, CancellationToken ct) =>
             Planned(await changes.PlanUploadAsync(name, request.Body, ct)));
+        api.MapPost("/github", async (GitHubRequest request, IModChanges changes, CancellationToken ct) =>
+            await changes.PlanGitHubAsync(request.Link, ct) is var answer && answer.Plan is { } plan ? Planned(plan) : Results.Ok(new
+            {
+                choices = answer.Choices.Select(c => new { name = c.File.Name, size = c.File.Size, link = c.Source.Link }),
+            }));
         api.MapPost("/apply", (ApplyRequest request, IModChanges changes) => { changes.Apply(request.PlanId); return Begun(); });
 
         api.MapGet("/files", (IFileEditing files) => new { groups = files.List() });
@@ -197,7 +204,7 @@ internal static class Endpoints
         {
             kind = c.Kind.ToString().ToLowerInvariant(),
             name = c.Name,
-            version = c.Upload is null ? c.Version?.Version : null, // An upload's own version is not known.
+            version = c.Upload is null || c.Source is not null ? c.Version?.Version : null, // An upload's own version is not known.
             adds = c.Upload?.Adds,
         }),
         warnings = plan.Warnings,

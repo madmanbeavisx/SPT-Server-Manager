@@ -3,6 +3,7 @@ using Manager.Core.Archives;
 using Manager.Core.ClientSettings;
 using Manager.Core.Files;
 using Manager.Core.Forge;
+using Manager.Core.GitHub;
 using Manager.Core.Host;
 using Manager.Core.Install;
 using Manager.Core.Mods;
@@ -96,6 +97,9 @@ internal static class Services
             return new UploadFolder(s.GetRequiredService<ManagerPaths>(), text => log.LogWarning("{Text}", text));
         });
         services.AddSingleton<UploadPlanner>();
+        services.AddSingleton<GitHubUpdates>();
+        services.AddSingleton<IGitHub>(s => new GitHubClient(
+            GitHubClient.CreateHandler(), s.GetRequiredService<TimeProvider>(), s.GetRequiredService<UploadFolder>()));
         services.AddSingleton<SettingsUpload>();
         services.AddSingleton<IClientSettingsEditing, ClientSettingsEditing>();
         services.AddSingleton<ClientSettingsStore>();

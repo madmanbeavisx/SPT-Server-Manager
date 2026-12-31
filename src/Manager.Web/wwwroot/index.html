@@ -136,6 +136,13 @@
           <input id="upload-file" type="file" accept=".zip,.7z" aria-label="Mod to upload" hidden>
           <span class="muted">A zip or 7z of up to 1 GB, with <code>user/mods</code> or <code>BepInEx</code> inside.</span>
         </div>
+        <form id="github-form" class="row">
+          <input id="github-link" type="text" inputmode="url" placeholder="GitHub link" aria-label="GitHub link" aria-describedby="github-help" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="github-get">Get from GitHub</button>
+        </form>
+        <p id="github-help" class="muted">Link to a repository, a release or a file in a release, such as <code>https://github.com/name/mod</code>.</p>
+        <p id="github-note" role="status"></p>
+        <ul id="github-files"></ul>
       </section>
       </div>
     </div>

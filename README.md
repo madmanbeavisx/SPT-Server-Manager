@@ -141,6 +141,10 @@ To use another port for the page, change the **left** number in `compose.yaml`, 
   - The upload gets the same backup, undo and place in the player pack as a mod from the Forge.
   - For a new version, upload it again. If it has a folder in common with a mod you uploaded before, it updates that one and keeps the settings you changed in its server files.
   - The manager cannot check uploads for updates, needed mods, or whether they work with SPT 5.0 and Fika.
+- **Mods on GitHub:** paste a link and click **Get from GitHub**. The link can be of the repository, which means its newest release, of one release, or of a zip or 7z in a release. If a release has several files, the page lets you choose.
+  - The same rules as for uploads apply to what is inside. In addition, the manager looks for new releases and offers them with **Update**. It cannot tell whether they work with your SPT version and Fika, or need other mods, so read the release's page first.
+  - An update takes the file with the same name, apart from the version. If that is not clear, the page says so, and you paste the link of the right file.
+  - A pre-release is only used if you paste its own link. Private repositories and GitHub's "Source code" files do not work.
 - You can also copy a mod into `data/spt/mods` yourself. Restart SPT afterwards to load it. The page lists it as "added by hand" and never changes it. There is no backup or undo for it, and it is not in the player pack.
 - **Sync mods such as NarcoNet:** upload NarcoNet like any other mod. It then sends the client mods you install on the page to players, and a change reaches them the next time they start the game. Every player installs NarcoNet once from the player pack.
   - Unless a player turns off "Delete Removed Files", NarcoNet also **deletes client mods that are not on your server** from their game, including ones they added themselves.
@@ -270,7 +274,7 @@ Players then need the new address in their launcher. Leave the old server stoppe
 ## Update
 
 - **Mods:** with the buttons on the page. Send players the new pack afterwards.
-  - While the page is open, it looks for updates every 30 minutes. **Check for updates** asks the Forge at once. The Forge itself can take about 5 minutes to show a new version.
+  - While the page is open, it looks for updates every 30 minutes. **Check for updates** asks the Forge and GitHub at once. The Forge itself can take about 5 minutes to show a new version. Without the button, a new release on GitHub can take 2 hours to show up, because GitHub only allows 60 questions an hour.
 - **The manager:** the page says when there is a new version. Run `docker compose pull`, then `docker compose up -d`, or use [the button](#the-update-panel-button). This restarts SPT. Everything in `data` stays. Do it in the folder you already have: in a new folder, Docker starts a second, empty server.
   - **From 1.0**, once: in `compose.yaml`, replace the four lines from `build:` to `image: spt-server-manager:local` with `image: ghcr.io/madmanbeavisx/spt-server-manager:1`. Keep everything else, then do the same as above.
 - **SPT and Fika:** they come with a new version of the manager, as a pair that was tested together.
@@ -320,7 +324,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 ## Good to know
 
 - Do not mount `user/mods` as a volume of its own. The undo would fail.
-- The manager asks GitHub every 6 hours whether there is a new version. It sends nothing about your server. If SVM is installed, it also gets SVM's English texts from there once.
+- The manager asks GitHub every 6 hours whether there is a new version. It sends nothing about your server. If SVM is installed, it also gets SVM's English texts from there once. If you installed mods from GitHub, it asks about their releases too.
 - `data/manager` belongs to user 900 and only that user and root can read it.
 - Use a Linux disk for `data`, and not a folder from Windows (see [On Windows](#on-windows)).
 

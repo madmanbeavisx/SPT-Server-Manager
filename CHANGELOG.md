@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0
+
+- New: install mods straight from GitHub. Paste the link of a repository, a release or a file in a release, and click **Get from GitHub**. It gets the same confirmation, backup and undo as an upload.
+- New: the manager looks for new releases of these mods and offers them with **Update** and **Update all**.
+
 ## 1.6.0
 
 - New: a **Client mods** tab, to give all players the same settings for client mods such as Dynamic Maps. Upload the files from your own game, or change them on the page as a list of settings or as text.

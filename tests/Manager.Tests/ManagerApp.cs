@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Manager.Core;
 using Manager.Core.Forge;
+using Manager.Core.GitHub;
 using Manager.Core.Mods;
 using Manager.Core.Server;
 using Manager.Core.Svm;
@@ -28,6 +29,7 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
     public ManagerPaths Paths { get; } = new(Path.Combine(temp, "spt"), Path.Combine(temp, "data"));
     public ModStore Store => new(Paths);
     public ApiForge Forge { get; init; } = new(Path.Combine(temp, "data", "downloads"));
+    public FakeGitHub GitHub { get; } = new(new ManagerPaths(Path.Combine(temp, "spt"), Path.Combine(temp, "data")));
     public FakeSpt Spt { get; } = new();
     public FakeTime Time { get; init; } = new();
     public LogSpy Logs { get; } = new();
@@ -68,6 +70,7 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IForgeClient>(Forge);
+            services.AddSingleton<IGitHub>(GitHub);
             services.AddSingleton<IServerProcess>(Spt);
             services.AddSingleton(Releases);
             if (SptSource is not null) services.AddSingleton(SptSource);

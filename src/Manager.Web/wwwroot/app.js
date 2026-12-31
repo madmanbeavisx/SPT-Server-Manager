@@ -13,6 +13,9 @@ let modsOld = true; // Until the list has been loaded after the last change.
 let planning = false;
 let upload = null; // The request that is sending a file.
 let uploadText = '';
+let download = null; // Stops the server's download from GitHub.
+let downloadSince = 0;
+let gitHubPlan = null; // The plan that came from the link in the field.
 let dismissed = null; // The last error the user has closed.
 let timer = 0;
 // Only the newest answer of each kind counts.
@@ -56,8 +59,10 @@ function button(text, label, action) {
 }
 
 // A file is sent as it is, anything else as JSON.
-async function api(path, body) {
+// Null if the signal stopped it.
+async function api(path, body, signal) {
   const options = body === undefined ? {} : {
+    signal,
     method: 'POST',
     headers: { 'Content-Type': body instanceof Blob ? 'application/octet-stream' : 'application/json', 'X-Manager': '1' },
     body: body instanceof Blob ? body : JSON.stringify(body),
@@ -66,6 +71,7 @@ async function api(path, body) {
   try {
     response = await fetch('/api/' + path, options);
   } catch {
+    if (signal?.aborted) return null;
     throw new Error(unreachable);
   }
   if (response.status === 401 && path !== 'login') {
@@ -99,6 +105,7 @@ function showSignIn() {
   planNumber++; // An answer that is still to come must not open the dialog here.
   planning = false;
   upload?.abort();
+  download?.abort();
   if ($('confirm').open) $('confirm').close();
   if ($('picker').open) $('picker').close();
   if ($('client-dialog').open) $('client-dialog').close();
@@ -137,6 +144,8 @@ function showStatus() {
   for (const node of document.querySelectorAll('[data-change]')) node.disabled = busy || planning || 'locked' in node.dataset;
   $('upload').textContent = upload ? 'Cancel the upload' : 'Upload a mod';
   $('upload').disabled = !upload && (busy || planning);
+  $('github-get').textContent = download ? 'Cancel the download' : 'Get from GitHub';
+  $('github-get').disabled = !download && (busy || planning);
   $('spt-update').hidden = !status.sptUpdate;
   if (status.sptUpdate) setText('spt-update', `Update SPT to ${status.sptUpdate.version}`);
   if (!status.lastError) dismissed = null;
@@ -412,6 +421,37 @@ function sendFile(file) {
     request.setRequestHeader('X-Manager', '1');
     request.send(file);
     show(`Uploading ${file.name}`);
+  });
+}
+
+const sizeText = bytes => (bytes < 1024 ** 2 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`);
+
+function showGitHubFiles(files) {
+  $('github-files').replaceChildren(...files.map(file => row(
+    file, [sizeText(file.size)], '', [button('Install', `Install ${file.name}`, () => getFromGitHub(file.link))])));
+  setText('github-note', files.length ? 'This release has several files. Choose one:' : '');
+}
+
+// The server downloads the mod, or answers with the files to choose from.
+function getFromGitHub(link) {
+  return confirmPlan(async () => {
+    const own = download = new AbortController();
+    downloadSince = Date.now();
+    uploadText = 'Getting the mod from GitHub…';
+    showStatus();
+    try {
+      const answer = await api('github', { link }, own.signal);
+      if (!answer) return null; // Cancelled.
+      showGitHubFiles(answer.choices ?? []);
+      if (answer.choices) return null;
+      gitHubPlan = answer.id;
+      return answer;
+    } finally {
+      if (download === own) {
+        download = null;
+        uploadText = '';
+      }
+    }
   });
 }
 
@@ -868,6 +908,17 @@ $('upload-file').addEventListener('change', () => {
     return sendFile(file);
   });
 });
+$('github-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (download) {
+    // The button now says "Cancel", which neither a double click nor Enter in the field means.
+    if (Date.now() - downloadSince > 700 && document.activeElement !== $('github-link')) download.abort();
+    return;
+  }
+  if ($('github-get').disabled) return;
+  showGitHubFiles([]);
+  getFromGitHub($('github-link').value);
+});
 $('file-filter').addEventListener('input', showFiles);
 $('file').addEventListener('change', chooseFile);
 $('file-save').addEventListener('click', () => changeFile('save', 'Saved.'));
@@ -898,7 +949,11 @@ window.addEventListener('beforeunload', event => { if (unsaved() || svm.unsaved(
 $('confirm-no').addEventListener('click', () => $('confirm').close());
 $('confirm-yes').addEventListener('click', () => {
   $('confirm').close();
-  run(() => begin('apply', { planId: $('confirm').dataset.plan })); // The plan that the dialog showed.
+  run(async () => {
+    const planId = $('confirm').dataset.plan; // The plan that the dialog showed.
+    await begin('apply', { planId });
+    if (planId === gitHubPlan) $('github-link').value = '';
+  });
 });
 $('message-close').addEventListener('click', () => showNotice('message', ''));
 $('last-error-close').addEventListener('click', () => {
