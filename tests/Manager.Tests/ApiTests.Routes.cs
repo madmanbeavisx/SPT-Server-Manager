@@ -769,6 +769,7 @@ public sealed partial class ApiTests
 
         var asked = app.GetAsync("mods");
         await app.Time.TimerStarted(TimeSpan.FromSeconds(3));
+        await hold.Reached; // From then on its 20 seconds count.
         app.Time.Advance(TimeSpan.FromSeconds(3));
         var early = (await asked).Json;
         Assert.Equal(2, Items(early, "mods").Length);

@@ -51,13 +51,16 @@ public sealed class SptUpdatePageTests : IAsyncDisposable
 
     private Task RecoverAsync() => SptUpdates.Create(new(Home.Spt, Home.Data), _file.Source(Home.Data), TimeProvider.System, _ => false).RecoverAsync();
 
-    private static async Task ClosedAsync(ManagerApp app)
+    /// <summary>Waits until the panel has closed itself because of <paramref name="cause"/>. Its services are gone as soon as it has.</summary>
+    private static async Task ClosedAsync(ManagerApp app, Func<Task> cause)
     {
-        var closing = new TaskCompletionSource();
-        await using var _ = app.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(() => closing.TrySetResult());
-        await closing.Task.WaitAsync(TimeSpan.FromSeconds(20));
-        Assert.True(app.Services.GetRequiredService<ProgramRestart>().Asked);
-        await app.StopHostAsync();
+        var lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
+        var restart = app.Services.GetRequiredService<ProgramRestart>();
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lifetime.ApplicationStopped.Register(() => closed.TrySetResult());
+        await cause();
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.True(restart.Asked);
     }
 
     private static JsonElement Offer(JsonElement status) => status.GetProperty("sptUpdate");
@@ -66,8 +69,7 @@ public sealed class SptUpdatePageTests : IAsyncDisposable
     {
         var app = await App().SignedInAsync("long enough");
         Assert.Equal("5.0.1", Offer(await app.StatusAsync()).GetProperty("version").GetString());
-        Assert.Equal(HttpStatusCode.Accepted, (await app.PostAsync("spt/update")).Code);
-        await ClosedAsync(app);
+        await ClosedAsync(app, async () => Assert.Equal(HttpStatusCode.Accepted, (await app.PostAsync("spt/update")).Code));
         await RecoverAsync();
     }
 
@@ -95,8 +97,14 @@ public sealed class SptUpdatePageTests : IAsyncDisposable
             spt.ModsRejected = true;
             spt.RejectionReason = "OldMod is for 5.0.0.";
         });
-        _ = app.Services;
-        await ClosedAsync(app);
+        // SPT starts only when the test is ready, as the panel closes itself right after that.
+        var ready = new TaskCompletionSource();
+        app.Spt.BeforeStart = ct => ready.Task.WaitAsync(ct);
+        await ClosedAsync(app, () =>
+        {
+            ready.SetResult();
+            return Task.CompletedTask;
+        });
         await RecoverAsync();
 
         var back = await App().SignedInAsync("long enough");
