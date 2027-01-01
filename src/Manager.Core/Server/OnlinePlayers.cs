@@ -1,7 +1,4 @@
-using System.Net.Http.Headers;
-using System.Text.Json;
 using System.Text.Json.Nodes;
-using Manager.Core.Mods;
 
 namespace Manager.Core.Server;
 
@@ -15,16 +12,14 @@ public interface IOnlinePlayers
 }
 
 /// <summary>
-/// Asks Fika on this machine (Adapter). Fika wants the API key from its own settings. Mods can write those and answer
-/// in Fika's place, so nothing here is trusted: any trouble only means that the players are not known.
+/// Asks Fika who plays. Nothing here is trusted: any trouble only means that the players are not known.
 /// </summary>
 public sealed class FikaPlayers(ManagerPaths paths, int port = SptAddress.Port) : IOnlinePlayers, IDisposable
 {
-    private const int LongestAnswer = 1024 * 1024, MostPlayers = 200, LongestName = 80;
-    internal const string Address = "fika/api/";
+    internal const int MostPlayers = 200;
+    private const int LongestName = 80;
+    internal const string Address = FikaApi.Address;
     internal static readonly string[] Questions = ["players", "headless"];
-
-    private static readonly string[] Settings = ["fika-server", "assets", "configs", "fika.jsonc"];
 
     // Fika sends the number of the place.
     private static readonly string?[] Places =
@@ -33,54 +28,34 @@ public sealed class FikaPlayers(ManagerPaths paths, int port = SptAddress.Port) 
         "Lighthouse", "Ground Zero", "The Lab", "The Labyrinth",
     ];
 
-    private readonly HttpClient _http = SptAddress.CreateClient(port, LongestAnswer);
+    private readonly FikaApi _api = new(paths, port);
 
     public async Task<IReadOnlyList<OnlinePlayer>?> ReadAsync(CancellationToken ct)
     {
         try
         {
-            if (Key() is not { } key) return null;
-            var players = AskAsync(Questions[0], key, ct);
-            var headless = AskAsync(Questions[1], key, ct);
+            if (_api.Key() is not { } key) return null;
+            var players = _api.AskAsync(HttpMethod.Get, Questions[0], key, ct);
+            var headless = _api.AskAsync(HttpMethod.Get, Questions[1], key, ct);
             await Task.WhenAll(players, headless);
 
             // Headless clients host raids for others. Fika lists them as players too.
-            var hosts = Items(await headless, "headlessClients").Select(Id).ToHashSet();
-            return Items(await players, "players").Where(player => !hosts.Contains(Id(player)))
+            var hosts = FikaApi.Items(await headless, "headlessClients").Select(Id).ToHashSet();
+            return FikaApi.Items(await players, "players").Where(player => !hosts.Contains(Id(player)))
                 .Take(MostPlayers).Select(Read)
                 .OrderBy(player => player.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException or FormatException or ArgumentException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception e) when (FikaApi.IsTrouble(e, ct))
         {
             return null;
         }
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose() => _api.Dispose();
 
-    private string? Key()
-    {
-        if (LinkSafeFiles.IsLink(paths.UserMods) || LinkSafeFiles.FirstLink(paths.UserMods, Settings) >= 0) return null;
-        return ConfigFiles.Read(LinkSafeFiles.Join(paths.UserMods, Settings), out var json) == FileState.Read
-            && json?["server"]?["apiKey"]?.GetValue<string>() is { Length: > 0 } key ? key : null;
-    }
+    internal static string? Id(JsonNode item) => item["profileId"]?.GetValue<string>();
 
-    private async Task<JsonNode?> AskAsync(string what, string key, CancellationToken ct)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Address + what);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        using var response = await _http.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-        return JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
-    }
-
-    private static IEnumerable<JsonNode> Items(JsonNode? answer, string name) =>
-        (answer?[name] ?? throw new JsonException()).AsArray().OfType<JsonNode>();
-
-    private static string? Id(JsonNode item) => item["profileId"]?.GetValue<string>();
-
-    private static OnlinePlayer Read(JsonNode player)
+    internal static OnlinePlayer Read(JsonNode player)
     {
         var name = player["nickname"]?.GetValue<string>() ?? "";
         var place = player["location"]?.GetValue<int>() ?? 0;

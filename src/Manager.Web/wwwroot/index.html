@@ -10,6 +10,9 @@
 <script src="layout.js" defer></script>
 <script src="svm.js" defer></script>
 <script src="clientmods.js" defer></script>
+<script src="headless.js" defer></script>
+<script src="restarts.js" defer></script>
+<script src="discord.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -42,6 +45,8 @@
         <button type="button" role="tab" id="tab-server" aria-controls="panel-server">Server</button>
         <button type="button" role="tab" id="tab-mods" aria-controls="panel-mods">Mods</button>
         <button type="button" role="tab" id="tab-clientmods" aria-controls="panel-clientmods">Client mods</button>
+        <button type="button" role="tab" id="tab-headless" aria-controls="panel-headless">Headless</button>
+        <button type="button" role="tab" id="tab-discord" aria-controls="panel-discord">Discord</button>
         <button type="button" role="tab" id="tab-files" aria-controls="panel-files">Files</button>
         <button type="button" role="tab" id="tab-stats" aria-controls="panel-stats">Stats</button>
         <button type="button" role="tab" id="tab-narconet" aria-controls="panel-narconet" hidden>NarcoNet</button>
@@ -112,12 +117,45 @@
           Your browser will warn about the certificate, because SPT makes its own.</p>
       </section>
       </div>
+      <div class="grid-stack-item" gs-id="restarts" gs-x="0" gs-y="25" gs-w="12" gs-h="13" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>Planned restarts</h2>
+        <p id="restart-next" role="status"></p>
+        <div class="row" id="restart-now">
+          <label for="restart-minutes">Restart in</label>
+          <input id="restart-minutes" type="number" min="1" max="240" value="10">
+          <span>minutes</span>
+          <button id="restart-begin" type="button">Begin countdown</button>
+          <button id="restart-cancel" type="button" hidden>Cancel this restart</button>
+        </div>
+        <form id="restart-form">
+          <label class="tick"><input id="restart-enabled" type="checkbox"> <span>Restart SPT at a set time</span></label>
+          <fieldset id="restart-days"><legend>Days</legend></fieldset>
+          <div class="fields">
+            <div><label for="restart-time">Time</label><input id="restart-time" type="time" required></div>
+            <div><label for="restart-zone">Time zone</label><input id="restart-zone" list="restart-zones" autocomplete="off" spellcheck="false" required><datalist id="restart-zones"></datalist></div>
+            <div><label for="restart-wait">Wait for a raid, in minutes</label><input id="restart-wait" type="number" min="0" max="240" required aria-describedby="restart-hint"></div>
+          </div>
+          <label class="tick"><input id="restart-queue" type="checkbox"> <span>Make the queued mod changes at the same time</span></label>
+          <p id="restart-hint" class="muted">Players are warned 30, 10 and 1 minute before, in the game and in Discord. If a raid runs, the restart waits for it at most this long. A stopped SPT stays stopped.</p>
+          <button id="restart-save">Save</button>
+          <p id="restart-note" role="status" class="muted"></p>
+        </form>
+        <p id="restart-error" class="error" role="alert"></p>
+      </section>
+      </div>
     </div>
     <div id="panel-mods" role="tabpanel" aria-labelledby="tab-mods" data-cards="mods" hidden>
       <div class="grid-stack-item" gs-id="installed" gs-x="0" gs-y="0" gs-w="7" gs-h="18" gs-min-w="3" gs-min-h="4">
       <section class="grid-stack-item-content">
         <div class="title"><h2>Installed mods</h2><button id="check-updates" >Check for updates</button><button id="update-all" data-change hidden>Update all</button></div>
         <p id="mods-note" class="muted" role="status" hidden></p>
+        <div id="queue" role="region" aria-labelledby="queue-title" hidden>
+          <div class="title"><h3 id="queue-title">Queue</h3><button id="queue-apply" class="main" data-change>Apply all</button><button id="queue-clear" data-change>Clear</button></div>
+          <p class="muted">These changes wait until you click <b>Apply all</b>. SPT then restarts once at most.</p>
+          <ul id="queue-list"></ul>
+        </div>
+        <p id="queue-trouble" class="warn" role="status" hidden></p>
         <ul id="mods"></ul>
       </section>
       </div>
@@ -233,6 +271,107 @@
             <textarea id="client-text" aria-labelledby="client-name" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
           </div>
         </div>
+      </section>
+      </div>
+    </div>
+    <div id="panel-discord" role="tabpanel" aria-labelledby="tab-discord" data-cards="discord" hidden>
+      <div class="grid-stack-item" gs-id="discord-bot" gs-x="0" gs-y="0" gs-w="5" gs-h="17" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>Discord bot</h2>
+        <p id="discord-state" role="status" class="headless-state"><span class="dot"></span><span id="discord-state-text"></span></p>
+        <ul id="discord-troubles" class="warn"></ul>
+        <ol id="discord-steps">
+          <li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Discord's page for developers</a>, click <b>New Application</b> and give it a name.</li>
+          <li>On its <b>Bot</b> page, click <b>Reset Token</b> and copy the token. Turn <b>Public Bot</b> off, so that only you can add it to a server.</li>
+          <li>Paste the token here. Keep it secret: whoever has it controls the bot.
+            <form id="discord-token-form" class="row">
+              <label for="discord-token" class="unseen">Bot token</label>
+              <input id="discord-token" type="password" autocomplete="off" required>
+              <button>Connect</button>
+            </form>
+          </li>
+          <li><a id="discord-invite" target="_blank" rel="noopener noreferrer" hidden>Add the bot to your Discord server</a><span id="discord-invite-later" class="muted">The link to add the bot to your Discord server appears here.</span></li>
+          <li>Choose the channels and roles, and save.</li>
+        </ol>
+        <p class="muted">The bot cannot read messages or the list of members. This page never shows the token again.</p>
+        <button id="discord-remove" type="button" hidden>Remove the token</button>
+        <p id="discord-error" class="error" role="alert"></p>
+      </section>
+      </div>
+      <div class="grid-stack-item" gs-id="discord-settings" gs-x="5" gs-y="0" gs-w="7" gs-h="22" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>Channels and roles</h2>
+        <p id="discord-later" class="muted">Connect the bot and add it to your Discord server first.</p>
+        <form id="discord-form" hidden>
+          <label for="discord-server">Discord server</label>
+          <select id="discord-server"></select>
+          <label for="discord-status">Status channel</label>
+          <select id="discord-status" aria-describedby="discord-status-hint"></select>
+          <p id="discord-status-hint" class="muted">Make a new channel for this. The bot renames it to 🟢server-status or 🔴server-status, and keeps one message in it up to date.</p>
+          <label for="discord-news">Channel for news</label>
+          <select id="discord-news"></select>
+          <fieldset id="discord-kinds"><legend>What to announce</legend></fieldset>
+          <fieldset id="discord-control"><legend>Roles that may control the server</legend></fieldset>
+          <p class="muted">They can use /server, /restart-in, /restart-cancel, /headless and /say. With no role chosen, nobody can, not even the owner.</p>
+          <fieldset id="discord-players"><legend>Roles of players</legend></fieldset>
+          <p class="muted">They can use /join, which shows the server's address and the link to the player pack, only to the person who asks. Everyone can use /status, /players, /raids, /mods, /updates, /changelog and /queue.</p>
+          <label for="discord-address">This panel's address for players</label>
+          <input id="discord-address" type="url" autocomplete="off" spellcheck="false" placeholder="http://203.0.113.5:8080" aria-describedby="discord-address-hint">
+          <p id="discord-address-hint" class="muted">For the link to the player pack in /join. Leave it empty for no link.</p>
+          <button class="main">Save</button>
+          <p id="discord-note" role="status" class="muted"></p>
+          <p id="discord-form-error" class="error" role="alert"></p>
+        </form>
+      </section>
+      </div>
+    </div>
+    <div id="panel-headless" role="tabpanel" aria-labelledby="tab-headless" data-cards="headless" hidden>
+      <div class="grid-stack-item" gs-id="headless-clients" gs-x="0" gs-y="0" gs-w="7" gs-h="18" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <div class="title"><h2>Headless clients</h2><button id="headless-new" type="button" class="main" data-change>New client</button></div>
+        <p id="headless-why-not" class="notice" hidden></p>
+        <p class="muted">A headless client hosts raids on this computer, so that no player has to. Each one hosts one raid at a time.</p>
+        <p id="headless-note" role="status" class="muted"></p>
+        <p id="headless-error" class="error" role="alert"></p>
+        <p id="headless-none" class="muted" hidden>There are none yet.</p>
+        <ul id="headless-list"></ul>
+      </section>
+      </div>
+      <div class="grid-stack-item" gs-id="headless-game" gs-x="7" gs-y="0" gs-w="5" gs-h="10" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>The game for them</h2>
+        <p id="headless-copy" role="status"></p>
+        <progress id="headless-progress" max="1" value="0" aria-label="Copied" hidden></progress>
+        <p id="headless-copy-error" class="error" role="alert"></p>
+        <form id="headless-game-form">
+          <label for="headless-game-folder">Your game</label>
+          <input id="headless-game-folder" placeholder="C:\SPT" autocomplete="off" spellcheck="false" aria-describedby="headless-game-hint">
+          <p id="headless-game-hint" class="muted">A folder on the panel's computer, with an SPT game of the same version. It is only read.</p>
+          <label for="headless-folder">Folder for the headless clients</label>
+          <input id="headless-folder" placeholder="D:\SPT-Headless" autocomplete="off" spellcheck="false" aria-describedby="headless-folder-hint">
+          <p id="headless-folder-hint" class="muted">About 80 GB for one copy that all of them share, and 1 GB more for each client. The drive needs NTFS.</p>
+          <button id="headless-copy-start" data-change>Copy the game</button>
+        </form>
+      </section>
+      </div>
+      <div class="grid-stack-item" gs-id="headless-all" gs-x="7" gs-y="10" gs-w="5" gs-h="8" gs-min-w="3" gs-min-h="4">
+      <section class="grid-stack-item-content">
+        <h2>For all of them</h2>
+        <form id="headless-wide" hidden>
+          <label for="headless-raids">Raids before a client starts its game again</label>
+          <input id="headless-raids" type="number" min="1" max="20" required aria-describedby="headless-raids-hint">
+          <p id="headless-raids-hint" class="muted">1 keeps the memory low. More means less waiting between raids.</p>
+          <label class="tick"><input id="headless-level" type="checkbox"> <span>Give it the average level of the players in the raid</span></label>
+          <button data-change>Save</button>
+        </form>
+        <p id="headless-wide-note" role="status" class="muted"></p>
+        <p id="headless-narconet" class="muted" hidden>Which client mods headless clients get is chosen in the NarcoNet tab.</p>
+        <form id="headless-mods" hidden>
+          <h3>Client mods they get</h3>
+          <ul id="headless-mod-list"></ul>
+          <button data-change>Save</button>
+        </form>
+        <p id="headless-mods-note" role="status" class="muted"></p>
       </section>
       </div>
     </div>
@@ -396,6 +535,7 @@
   <p id="confirm-note" class="muted"></p>
   <div class="buttons">
     <button id="confirm-yes" class="main"></button>
+    <button id="confirm-queue">Add to queue</button>
     <button id="confirm-no">Cancel</button>
   </div>
 </dialog>
@@ -429,6 +569,56 @@
       <button id="group-cancel" type="button">Cancel</button>
     </div>
   </form>
+</dialog>
+<dialog id="headless-dialog" aria-labelledby="headless-title">
+  <form id="headless-form">
+    <h2 id="headless-title"></h2>
+    <p id="headless-memory" class="warn"></p>
+    <div>
+      <label for="headless-name">Name</label>
+      <input id="headless-name" maxlength="40" required autocomplete="off" aria-describedby="headless-name-hint">
+      <p id="headless-name-hint" class="muted">Players see it after the next restart of SPT.</p>
+    </div>
+    <div>
+      <label for="headless-place">Runs</label>
+      <select id="headless-place">
+        <option value="windows">as a program on this computer</option>
+        <option value="docker" disabled>in Docker (comes in a later version)</option>
+      </select>
+    </div>
+    <div>
+      <label for="headless-address">Address for players</label>
+      <input id="headless-address" required autocomplete="off" spellcheck="false" aria-describedby="headless-address-hint">
+      <p id="headless-address-hint" class="muted">What players reach this computer by.</p>
+    </div>
+    <div>
+      <label for="headless-port">UDP port</label>
+      <input id="headless-port" type="number" min="1024" max="65535" required aria-describedby="headless-port-hint">
+      <p id="headless-port-hint" class="muted">Each client needs its own. Open it in the firewall, and forward it in the router for players from outside.</p>
+    </div>
+    <label class="tick"><input id="headless-with-spt" type="checkbox"> <span>Start it together with SPT</span></label>
+    <details>
+      <summary>More settings</summary>
+      <div>
+        <label for="headless-rate">Updates per second in a raid (30 to 120)</label>
+        <input id="headless-rate" type="number" min="30" max="120" required>
+      </div>
+      <div>
+        <label for="headless-clean">Free memory every … minutes outside of raids (2 to 30)</label>
+        <input id="headless-clean" type="number" min="2" max="30" required>
+      </div>
+      <label class="tick"><input id="headless-sleeping" type="checkbox"> <span>Let bots far away from players sleep</span></label>
+    </details>
+    <p id="headless-form-error" class="error" role="alert"></p>
+    <div class="buttons">
+      <button id="headless-save" class="main" data-change></button>
+      <button id="headless-cancel" type="button">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="headless-log-dialog" aria-labelledby="headless-log-title">
+  <div class="title"><h2 id="headless-log-title"></h2><button id="headless-log-close" type="button">Close</button></div>
+  <pre id="headless-log" tabindex="0" aria-labelledby="headless-log-title"></pre>
 </dialog>
 <dialog id="picker" aria-labelledby="picker-title">
   <h2 id="picker-title"></h2>

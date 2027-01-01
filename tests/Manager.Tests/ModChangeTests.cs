@@ -182,7 +182,7 @@ public sealed partial class ModChangeTests : IDisposable
     {
         _store.Save([Installed(1, "Main", "1.0.0", 2), Installed(2, "Library")]);
 
-        Assert.Equal("Library is needed by Main.", await Refusal(_planner.RemoveAsync(2, _ct)));
+        Assert.Equal("Library is needed by Main. To remove them together, add that removal to the queue first.", await Refusal(_planner.RemoveAsync(2, _ct)));
 
         var plan = await _planner.RemoveAsync(1, _ct);
         Assert.Equal(["Remove Main"], Lines(plan));
@@ -327,6 +327,14 @@ public sealed partial class ModChangeTests : IDisposable
 
     private sealed class FakeForge(string downloads) : IForgeClient
     {
+        public Task<IReadOnlyList<ReleaseNotes>> GetNotesAsync(int modId, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<int, IReadOnlyList<ForgeDependency>>> GetDependenciesAsync(
+            IReadOnlyDictionary<int, string> mods, string sptVersion, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> GetAcceptedAsync(int modId, string version, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         private readonly Dictionary<int, ForgeMod> _mods = [];
 
         public Dictionary<int, List<ForgeDependency>> Dependencies { get; } = [];

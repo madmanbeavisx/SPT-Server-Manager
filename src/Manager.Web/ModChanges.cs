@@ -1,6 +1,7 @@
 using Manager.Core.Archives;
 using Manager.Core.Forge;
 using Manager.Core.GitHub;
+using Manager.Core.Headless;
 using Manager.Core.Mods;
 
 namespace Manager.Web;
@@ -15,6 +16,18 @@ internal sealed record GitHubAnswer(ChangePlan? Plan, IReadOnlyList<GitHubChoice
 internal interface IModChanges
 {
     Task<ChangePlan> PlanAsync(ChangeKind kind, IReadOnlyList<int> modIds, CancellationToken ct);
+
+    /// <summary>Plans getting what an installed mod needs.</summary>
+    Task<ChangePlan> PlanRepairAsync(int modId, CancellationToken ct);
+
+    /// <summary>Plans everything in the queue as one change.</summary>
+    Task<ChangePlan> PlanQueueAsync(CancellationToken ct);
+
+    /// <summary>Puts a plan in the queue instead of carrying it out.</summary>
+    void Enqueue(Guid planId);
+
+    /// <summary>Takes one entry out of the queue, or all.</summary>
+    void Dequeue(Guid? entryId);
 
     /// <summary>Receives an archive and plans its install. The name is the file's name on the user's computer.</summary>
     Task<ChangePlan> PlanUploadAsync(string? name, Stream upload, CancellationToken ct);
@@ -32,10 +45,14 @@ internal interface IModChanges
 internal sealed class ModChanges(
     OperationGate gate, ModPlanner planner, PlanStore plans, ChangeRunner runner, IFikaSetup fika,
     StartGuard guard, ChangeReport report, TimeProvider time, UploadFolder uploads, UploadPlanner uploadPlanner,
-    IGitHub github, GitHubUpdates githubUpdates, IModStore store, IHostApplicationLifetime lifetime) : IModChanges
+    IGitHub github, GitHubUpdates githubUpdates, IModStore store, IHostApplicationLifetime lifetime,
+    ModQueue queue, QueuePlanner queuePlanner, HeadlessFleet fleet) : IModChanges
 {
     // Planning asks the Forge several times, and each may have to wait.
     private static readonly TimeSpan PlanLimit = TimeSpan.FromSeconds(60);
+
+    // The queue can hold many mods, and the Forge only answers so many questions a minute.
+    private static readonly TimeSpan QueueLimit = TimeSpan.FromMinutes(3);
 
     private readonly SemaphoreSlim _upload = new(1, 1);
 
@@ -47,9 +64,42 @@ internal sealed class ModChanges(
         var plan = kind == ChangeKind.Update ? await PlanUpdateAsync(modIds, ct)
             : await ForgeLimit.RunAsync(PlanLimit, time, ct, limited => kind == ChangeKind.Install
                 ? planner.InstallAsync(modIds.Single(), limited)
-                : planner.RemoveAsync(modIds.Single(), limited));
+                : planner.RemoveAsync(modIds.Single(), limited, QueuedRemovals()));
         return Keep(plan, generation);
     }
+
+    private List<int> QueuedRemovals() => queue.Pending().Where(e => e.Kind == ChangeKind.Remove).SelectMany(e => e.ModIds).ToList();
+
+    public async Task<ChangePlan> PlanRepairAsync(int modId, CancellationToken ct)
+    {
+        var generation = plans.Generation;
+        RefuseWhileChanging();
+        return Keep(await ForgeLimit.RunAsync(PlanLimit, time, ct, limited => planner.RepairAsync(modId, limited)), generation);
+    }
+
+    public async Task<ChangePlan> PlanQueueAsync(CancellationToken ct)
+    {
+        var generation = plans.Generation;
+        RefuseWhileChanging();
+        return Keep(await ForgeLimit.RunAsync(QueueLimit, time, ct, queuePlanner.PlanAsync), generation);
+    }
+
+    public void Enqueue(Guid planId)
+    {
+        RefuseWhileChanging();
+        var plan = plans.Take(planId) ?? throw TooOld();
+        if (plan.Entries is not null) throw new RefusedException(StatusCodes.Status400BadRequest, "This is in the queue already.");
+        queue.Add(plan);
+    }
+
+    public void Dequeue(Guid? entryId)
+    {
+        RefuseWhileChanging();
+        queue.Remove(entryId is { } id ? [id] : queue.Pending().Select(e => e.Id).ToList());
+    }
+
+    private static RefusedException TooOld() =>
+        new(StatusCodes.Status404NotFound, "This is too old to confirm. Choose the change again.");
 
     // The Forge and GitHub each know their own mods. If one of them cannot help, the other's updates still go ahead.
     private async Task<ChangePlan> PlanUpdateAsync(IReadOnlyList<int> modIds, CancellationToken ct)
@@ -114,7 +164,7 @@ internal sealed class ModChanges(
             {
                 var generation = plans.Generation; // After the upload, which can take long.
                 RefuseWhileChanging();
-                return Keep(await Task.Run(() => uploadPlanner.Plan(file, name, source), ct), generation);
+                return Keep(await Task.Run(() => uploadPlanner.Plan(file, name, source, QueuedRemovals()), ct), generation);
             }
             catch
             {
@@ -132,13 +182,19 @@ internal sealed class ModChanges(
     {
         ChangePlan? plan = null;
         Begin(
-            () => plan = plans.Take(planId)
-                ?? throw new RefusedException(StatusCodes.Status404NotFound, "This is too old to confirm. Choose the change again."),
+            () =>
+            {
+                plan = plans.Take(planId) ?? throw TooOld();
+                if (plan.QueueOnly) throw new RefusedException(StatusCodes.Status400BadRequest, "This only works together with the queue. Add it there.");
+                if (plan.Entries is { } planned && planned.Except(queue.Pending().Select(e => e.Id)).Any())
+                    throw RefusedException.Conflict("The queue was changed in the meantime. Click Apply all again.");
+            },
             async ct =>
             {
                 try
                 {
                     var leftOut = new List<(string Name, string Reason)>();
+                    var staying = new List<int>();
                     foreach (var change in plan!.Changes.Where(c => c is { Source: not null, Upload: null }).ToList())
                     {
                         gate.Current?.Step = $"Downloading {change.Name}";
@@ -152,11 +208,21 @@ internal sealed class ModChanges(
                             // One refused mod must not hold up the others.
                             plan = plan with { Changes = plan.Changes.Where(c => c != change).ToList() };
                             leftOut.Add((change.Name, e.Message));
+                            staying.Add(change.ModId);
                         }
                     }
                     if (plan.Changes.Count == 0)
                         throw new ChangeFailedException(string.Join(' ', leftOut.Select(m => $"Downloading {m.Name} failed: {m.Reason}")) + " No mods were changed.");
-                    await runner.ApplyAsync(plan, ct);
+                    try
+                    {
+                        await runner.ApplyAsync(plan, ct);
+                    }
+                    catch (ChangeFailedException e) when (e.ModsChanged)
+                    {
+                        Settle(plan, staying);
+                        throw;
+                    }
+                    Settle(plan, staying);
                     if (leftOut.Count > 0)
                         throw new ChangeFailedException(string.Join(' ', leftOut.Select(m => $"{m.Name} was not updated: {m.Reason}")) + " The other mods were changed.");
                 }
@@ -165,6 +231,21 @@ internal sealed class ModChanges(
                     uploads.Delete(plan!);
                 }
             });
+    }
+
+    // Also after a change that did not come from the queue, because it can have done the same.
+    private void Settle(ChangePlan plan, IReadOnlyList<int> staying)
+    {
+        try
+        {
+            var done = (plan.Entries ?? []).ToHashSet();
+            foreach (var entry in queue.Pending().Where(e => e.ModIds.Any(staying.Contains))) done.Remove(entry.Id);
+            queue.Settle(done);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            throw new ChangeFailedException($"The mods were changed, but the queue could not be saved: {e.Message}", e);
+        }
     }
 
     // Before anything is changed, while SPT still runs.
@@ -222,9 +303,11 @@ internal sealed class ModChanges(
         guard.RefuseWhileUndoIsUnfinished();
     }
 
-    private ChangePlan Keep(ChangePlan plan, int generation) =>
-        plans.Add(plan, generation) ? plan
-            : throw RefusedException.Conflict("The mods were changed in the meantime. Try again.");
+    private ChangePlan Keep(ChangePlan plan, int generation)
+    {
+        if (fleet.RaidWarning() is { } raid) plan = plan with { Warnings = [raid, .. plan.Warnings] };
+        return plans.Add(plan, generation) ? plan : throw RefusedException.Conflict("The mods were changed in the meantime. Try again.");
+    }
 
     private void Begin(Action check, Func<CancellationToken, Task> change)
     {

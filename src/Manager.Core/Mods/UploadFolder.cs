@@ -37,12 +37,16 @@ public class UploadFolder(ManagerPaths paths, Action<string> log, long limit = U
         return file;
     }
 
-    /// <summary>Deletes the uploads that a plan would have installed.</summary>
+    /// <summary>Deletes the uploads that a plan would have installed, but not those of the queue.</summary>
     public void Delete(ChangePlan plan)
     {
         foreach (var change in plan.Changes)
-            if (change.Upload is { } upload) Delete(upload.File);
+            if (Holds(change)) Delete(change.Upload!.File);
     }
+
+    /// <summary>Whether the change has an archive here. Those of the queue are not.</summary>
+    public bool Holds(ModChange change) =>
+        change.Upload is { } upload && Path.GetFullPath(upload.File) == Path.GetFullPath(Path.Combine(paths.Uploads, Path.GetFileName(upload.File)));
 
     public void Delete(string file) => Try(file, () => File.Delete(file));
 

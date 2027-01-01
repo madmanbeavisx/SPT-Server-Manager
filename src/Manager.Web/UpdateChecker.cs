@@ -6,7 +6,9 @@ namespace Manager.Web;
 
 /// <summary>What is known about updates. Error says why that may be nothing or old.</summary>
 /// <param name="Checked">When the Forge last answered, or GitHub if no mod is from the Forge.</param>
-internal sealed record UpdateNews(UpdateReport? Report, string? Error, DateTimeOffset? Checked = null);
+/// <param name="Unmet">What installed mods lack, or null if that is not known.</param>
+internal sealed record UpdateNews(
+    UpdateReport? Report, string? Error, DateTimeOffset? Checked = null, IReadOnlyDictionary<int, UnmetNeed>? Unmet = null);
 
 internal interface IUpdateChecker
 {
@@ -23,7 +25,7 @@ internal interface IUpdateChecker
 /// </summary>
 internal sealed class UpdateChecker(
     IForgeClient forge, IGitHub github, GitHubUpdates githubUpdates, ManagerSettings settings, TimeProvider time, UserText text,
-    IHostApplicationLifetime lifetime, ILogger<UpdateChecker> log) : IUpdateChecker
+    IHostApplicationLifetime lifetime, DependencyCheck dependencies, ILogger<UpdateChecker> log) : IUpdateChecker
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan AfterFailure = TimeSpan.FromMinutes(1);
@@ -49,7 +51,7 @@ internal sealed class UpdateChecker(
         lock (_lock)
             return entry is { Report: null, Error: null }
                 ? new UpdateNews(null, "Still checking for updates. Reload the page in a moment.")
-                : new UpdateNews(entry.Report, entry.Error, entry.Checked);
+                : new UpdateNews(entry.Report, entry.Error, entry.Checked, entry.Unmet);
     }
 
     public async Task CheckNowAsync(IReadOnlyList<InstalledMod> installed)
@@ -80,7 +82,21 @@ internal sealed class UpdateChecker(
     private async Task CheckAsync(Entry entry, IReadOnlyList<InstalledMod> installed)
     {
         lock (_lock) entry.Next = DateTimeOffset.MaxValue; // Each part brings it forward.
-        await Task.WhenAll(CheckForgeAsync(entry, UploadedMods.ForgeVersions(installed)), CheckGitHubAsync(entry, installed));
+        await Task.WhenAll(CheckForgeAsync(entry, UploadedMods.ForgeVersions(installed)), CheckGitHubAsync(entry, installed), CheckNeedsAsync(entry, installed));
+    }
+
+    // An extra: the updates are shown whether or not it works.
+    private async Task CheckNeedsAsync(Entry entry, IReadOnlyList<InstalledMod> installed)
+    {
+        try
+        {
+            var unmet = await ForgeLimit.RunAsync(ForgeLimit.Usual, time, lifetime.ApplicationStopping, ct => dependencies.FindAsync(installed, ct));
+            lock (_lock) entry.Unmet = unmet;
+        }
+        catch (Exception e)
+        {
+            if (e is not OperationCanceledException) log.LogWarning(e, "What the installed mods need could not be checked.");
+        }
     }
 
     private async Task CheckGitHubAsync(Entry entry, IReadOnlyList<InstalledMod> installed)
@@ -145,6 +161,7 @@ internal sealed class UpdateChecker(
         public UpdateReport? GitHub { get; set; }
         public string? GitHubError { get; set; }
         public DateTimeOffset? Checked { get; set; }
+        public IReadOnlyDictionary<int, UnmetNeed>? Unmet { get; set; }
 
         public string? Error => string.Join(' ', new[] { ForgeError, GitHubError }.Where(e => e is not null)) is { Length: > 0 } both ? both : null;
 

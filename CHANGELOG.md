@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.9.0
+
+- New: a Discord bot, set up on the new **Discord** tab. It renames a channel to 🟢server-status or 🔴server-status and keeps one message there up to date: players, raids, headless clients and the next restart.
+- New: the bot announces when the server goes up or down, raids start and end, mods change, mods have updates and restarts come. Changed mods and updates come with their changelog. You choose what it announces.
+- New: commands in Discord. Everyone can use `/status`, `/players`, `/raids`, `/mods`, `/updates`, `/changelog` and `/queue`. Roles you choose can use `/join`, and others `/server`, `/restart-in`, `/restart-cancel`, `/headless` and `/say`.
+- New: **Planned restarts** on the **Server** tab: at set times, or after a countdown. Players are warned in the game and in Discord, and a restart waits for a raid to end. The queued mod changes can be made at the same time.
+- The cards of the **Server** tab are back at their usual places once, because there is a new one.
+- New: a **Headless** tab, on Windows without Docker. Make headless clients, which host raids on the server's computer so that no player has to. You can have several, each with its own name, port and settings, and start, stop, change and remove them on the page.
+- They share one copy of your game (about 80 GB), so each further client needs only about 1 GB.
+- They get the same client mods and settings as the players, and Fika's own plugin for headless clients, which comes from Fika's page on GitHub.
+- They stop and start together with SPT. If one ends or never connects, the manager starts it again, and says so if that does not help.
+- New: before something stops SPT, the page names a raid that is running on a headless client.
+- Saving settings of client mods is much faster with large mods: only what changed is packed again.
+- Backups are faster and smaller: files that did not change since the last backup are shared with it. This needs a disk with hard links, as nearly all are.
+- New: a queue for mod changes. **Add to queue** in the confirm window collects installs, updates, uploads, mods from GitHub and removals. **Apply all** makes them together, with one backup and at most one restart of SPT. The queue is saved on the server.
+- New: if SPT does not accept the changed mods, all of them are undone and the queue stays, so you can take one out and try again.
+- New: a mod and the mods that need it can be removed together, and a mod can be replaced by another copy of it, such as the one from GitHub.
+- New: the list shows when a mod from the Forge needs another mod that is missing or too old. **Fix** gets it.
+- New: the confirm window says which mod an extra mod is needed by.
+
 ## 1.8.0
 
 - New: groups of players on the **NarcoNet** tab, such as admins. A group has the players you choose, everyone in Fika's list of admins, or both. A mod can be **Only** for one group.

@@ -3,10 +3,12 @@ using Manager.Core.Mods;
 
 namespace Manager.Web;
 
+/// <param name="Lacks">What it needs and does not have.</param>
+/// <param name="Fix">The mod to put right, if the manager can get what it lacks.</param>
 /// <param name="Untested">Whether the update is a Fika that this SPT was not tested with.</param>
 internal sealed record InstalledRow(
     IReadOnlyList<int> Ids, string Name, string Version, string? Url, bool Server, bool Client,
-    bool BuiltIn, string? Update, bool Unsupported, string? Note, bool Uploaded, bool Untested = false);
+    bool BuiltIn, string? Update, bool Unsupported, string? Note, bool Uploaded, bool Untested = false, string? Lacks = null, int? Fix = null);
 
 /// <param name="UpdatesChecked">When the Forge last said which updates there are.</param>
 internal sealed record InstalledMods(
@@ -28,11 +30,15 @@ internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChe
 
         var rows = new List<InstalledRow>();
         var fika = installed.Where(m => FikaMods.Contains(m.ModId)).OrderByDescending(m => m.ModId == FikaMods.Server).ToList();
-        if (fika.Count > 0) rows.Add(FikaRow(fika, news.Report));
+        if (fika.Count > 0) rows.Add(FikaRow(fika, news.Report) with { Lacks = fika.Select(m => news.Unmet?.GetValueOrDefault(m.ModId)?.Text).FirstOrDefault(t => t is not null) });
         rows.AddRange(installed
             .Where(m => !FikaMods.Contains(m.ModId))
             .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(m => Row([m.ModId], m.Name, [m], news.Report, UpdateOf(m, news.Report), null)));
+            .Select(m => Row([m.ModId], m.Name, [m], news.Report, UpdateOf(m, news.Report), null) with
+            {
+                Lacks = news.Unmet?.GetValueOrDefault(m.ModId)?.Text,
+                Fix = news.Unmet?.GetValueOrDefault(m.ModId) is { CanFix: true } ? m.ModId : null,
+            }));
         return new InstalledMods(rows, byHand, news.Error, news.Checked);
     }
 
@@ -56,7 +62,7 @@ internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChe
     {
         var blocked = parts.Select(m => report?.Blocked.GetValueOrDefault(m.ModId)).FirstOrDefault(reason => reason is not null);
         return new InstalledRow(
-            ids, name, parts[0].Version, PageOf(parts[0]),
+            ids, name, parts[0].Version, ModPage.Of(parts[0]),
             parts.Any(m => m.ServerFiles.Count > 0), parts.Any(m => m.ClientFiles.Count > 0),
             parts.Any(m => m.BuiltIn), update,
             parts.Any(m => report?.Incompatible.Contains(m.ModId) == true),
@@ -65,8 +71,4 @@ internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChe
     }
 
     private static string? UpdateOf(InstalledMod mod, UpdateReport? report) => report?.Updates.GetValueOrDefault(mod.ModId)?.Version;
-
-    // The Forge corrects the last part of the address itself.
-    private static string? PageOf(InstalledMod mod) =>
-        mod.Source?.Page ?? (UploadedMods.Contains(mod.ModId) ? null : $"https://sp-mod.com/mod/{mod.ModId}/mod");
 }

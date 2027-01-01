@@ -151,7 +151,7 @@ internal sealed partial class SyncConfig(string text, bool groups = true)
         return null;
     }
 
-    private bool IsOnHeadless(string path)
+    public bool IsOnHeadless(string path)
     {
         if (Closest(path) is null || IsForGroups(path)) return false;
         var taken = Patterns(HeadlessRemove);

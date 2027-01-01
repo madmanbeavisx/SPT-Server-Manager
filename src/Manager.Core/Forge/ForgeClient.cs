@@ -91,6 +91,34 @@ public class ForgeClient : IForgeClient
             ct);
     }
 
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<ForgeDependency>>> GetDependenciesAsync(
+        IReadOnlyDictionary<int, string> mods, string sptVersion, CancellationToken ct)
+    {
+        if (mods.Count == 0) return new Dictionary<int, IReadOnlyList<ForgeDependency>>();
+        var pairs = mods.OrderBy(m => m.Key).ToDictionary(m => $"{m.Key}:{m.Value.Trim()}", m => m.Key);
+        return await ReadAsync<IReadOnlyDictionary<int, IReadOnlyList<ForgeDependency>>, JsonElement>(
+            $"/mods/dependencies?mods={Escape(string.Join(',', pairs.Keys))}&spt_version={Escape(sptVersion)}",
+            data => data.ValueKind == JsonValueKind.Array && data.GetArrayLength() == 0 // PHP's way to write an empty object.
+                ? new Dictionary<int, IReadOnlyList<ForgeDependency>>()
+                : data.EnumerateObject().Where(entry => pairs.ContainsKey(entry.Name)).ToDictionary(
+                    entry => pairs[entry.Name],
+                    entry => ToDependencies(entry.Value.Deserialize<List<DependencyDto>>(Options) ?? throw new JsonException())),
+            ct, extra: true, life: UpdatesLife);
+    }
+
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> GetAcceptedAsync(int modId, string version, CancellationToken ct) =>
+        ReadAsync<IReadOnlyDictionary<int, IReadOnlyList<string>>, List<NeedsDto>>(
+            $"/mod/{modId}/versions?include=dependencies&filter%5Bversion%5D={Escape(version.Trim())}",
+            versions => (versions.FirstOrDefault(v => ModVersionOrder.Same(v.Version, version))?.Dependencies ?? [])
+                .ToDictionary(need => need.Id, need => (IReadOnlyList<string>)(need.Versions ?? []).Select(v => v.Version).ToList()),
+            ct, extra: true);
+
+    public Task<IReadOnlyList<ReleaseNotes>> GetNotesAsync(int modId, CancellationToken ct) =>
+        ReadAsync<IReadOnlyList<ReleaseNotes>, List<NotesDto>>(
+            $"/mod/{modId}/versions?per_page=20&sort=-version",
+            versions => versions.Select(v => new ReleaseNotes(v.Version, v.Description ?? "")).ToList(),
+            ct, ifNotFound: [], extra: true, life: UpdatesLife);
+
     public async Task<SptRelease?> GetNewestSptAsync(CancellationToken ct)
     {
         var releases = await ReadAsync<List<SptDto>, List<SptDto>>("/spt/versions?per_page=20&sort=-version", NoGaps, ct);
@@ -326,6 +354,10 @@ public class ForgeClient : IForgeClient
     private sealed record Envelope<T>(bool Success, T? Data = default);
     private sealed record ModDto(int Id, string Name, string? Guid = null, string? Teaser = null, string? DetailUrl = null, List<VersionDto>? Versions = null);
     private sealed record VersionDto(int Id, string Version, string Link, long? ContentLength = null, string? FikaCompatibility = null, string? SptVersionConstraint = null);
+    private sealed record NotesDto(string Version, string? Description = null);
+    private sealed record NeedsDto(string Version, List<NeededDto>? Dependencies = null);
+    private sealed record NeededDto(int Id, List<NeededVersionDto>? Versions = null);
+    private sealed record NeededVersionDto(string Version);
     private sealed record SptDto(string Version, string? VersionLabels = null, string? Link = null);
     private sealed record FileTreeDto(List<string> Files);
     private sealed record DependencyDto(int Id, string Name, bool Conflict, List<DependencyDto> Dependencies, VersionDto? LatestCompatibleVersion = null);

@@ -61,7 +61,7 @@ public class ChangeRunner(
         {
             var text = _lastError = Describe(e.Message, mods.Text, spt.Status);
             if (e is OperationCanceledException) throw new OperationCanceledException(text, e, ct);
-            throw new ChangeFailedException(text, e);
+            throw new ChangeFailedException(text, e) { ModsChanged = mods.Text == Changed };
         }
         finally
         {
@@ -182,7 +182,7 @@ public class ChangeRunner(
 
             var archive = await DownloadAsync(change, ct);
             _step = $"Checking {change.Name}";
-            var layout = Inspect(change.Name, archive);
+            var layout = Inspect(change, archive);
             prepared.Add(new PreparedChange(change, archive, previous, !hadServerFiles && layout.Server.Count == 0));
         }
         return prepared;
@@ -204,7 +204,7 @@ public class ChangeRunner(
         }
     }
 
-    private ModLayout Inspect(string name, string archive)
+    private ModLayout Inspect(ModChange change, string archive)
     {
         try
         {
@@ -212,8 +212,8 @@ public class ChangeRunner(
         }
         catch (ModRefusedException e)
         {
-            File.Delete(archive); // A retry fetches it again.
-            throw new ModRefusedException($"{name}: {e.Message}");
+            if (change.Upload is null) File.Delete(archive); // A retry fetches it again.
+            throw new ModRefusedException($"{change.Name}: {e.Message}");
         }
     }
 

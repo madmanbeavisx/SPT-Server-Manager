@@ -7,8 +7,12 @@ namespace Manager.Web;
 internal interface IServerControl
 {
     Task StartAsync();
-    Task StopAsync();
-    Task RestartAsync();
+
+    /// <param name="by">Who does it, for the announcement.</param>
+    Task StopAsync(string by = "the panel");
+
+    /// <inheritdoc cref="StopAsync"/>
+    Task RestartAsync(string by = "the panel");
 }
 
 internal sealed class ServerControl(OperationGate gate, IServerProcess server, IFikaSetup fika, StartGuard guard, StartupWork startup) : IServerControl
@@ -27,9 +31,9 @@ internal sealed class ServerControl(OperationGate gate, IServerProcess server, I
     }
 
     // Always allowed, because SPT may be what is wrong.
-    public Task StopAsync() => gate.Begin(Operation.Button(), () => { }, StopAsync);
+    public Task StopAsync(string by) => gate.Begin(Operation.Button(by), () => { }, StopAsync);
 
-    public Task RestartAsync() => gate.Begin(Operation.Button(), CheckStart, async ct =>
+    public Task RestartAsync(string by) => gate.Begin(Operation.Button(by), CheckStart, async ct =>
     {
         await StopAsync(ct);
         ct.ThrowIfCancellationRequested();

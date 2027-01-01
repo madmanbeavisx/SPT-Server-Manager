@@ -30,7 +30,7 @@ internal sealed class ModSwap(
             catch (Exception e)
             {
                 // Damage inside an archive only shows when it is unpacked, so a retry fetches it again.
-                if (e is ModRefusedException && change.Archive is not null) File.Delete(change.Archive);
+                if (e is ModRefusedException && change is { Archive: not null, Change.Upload: null }) File.Delete(change.Archive);
                 throw new ChangeFailedException($"{what} failed: {e.Message}", e);
             }
         }

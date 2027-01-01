@@ -17,7 +17,8 @@ public interface IModFiles
     /// Refuses files that belong to another mod or to a folder added by hand. Installing checks this too, but only once
     /// SPT is stopped.
     /// </summary>
-    void RefuseTaken(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed);
+    /// <param name="removed">Mods that will be removed before, so their folders are free.</param>
+    void RefuseTaken(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed, IReadOnlyList<InstalledMod> removed);
 
     /// <summary>Folders in user/mods that hold no file of any installed mod.</summary>
     IReadOnlyList<string> AddedByHand(IReadOnlyList<InstalledMod> installed);
@@ -53,12 +54,12 @@ public class ModFiles(ManagerPaths paths, ModArchive archives, IModStore store) 
         }
     }
 
-    public void RefuseTaken(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed)
+    public void RefuseTaken(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed, IReadOnlyList<InstalledMod> removed)
     {
         layout = WithoutSharedDocuments(modId, layout, installed);
         RefuseClashes(modId, layout, installed);
         var old = Recorded(installed.FirstOrDefault(m => m.ModId == modId)?.ServerFiles ?? []).Select(f => f.Parts).ToList();
-        RefuseHandFolders(layout.Server.Values.ToList(), old, installed);
+        RefuseHandFolders(layout.Server.Values.ToList(), old, [.. installed, .. removed]);
     }
 
     public void Remove(InstalledMod mod)

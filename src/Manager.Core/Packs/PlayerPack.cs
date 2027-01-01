@@ -1,5 +1,4 @@
 using System.Buffers.Text;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Manager.Core.Mods;
@@ -28,7 +27,6 @@ public interface IPlayerPack
 public class PlayerPack(ManagerPaths paths, IClientExtras? extras = null, IGroupOnlyFiles? groupOnly = null) : IPlayerPack
 {
     private const int CodeBytes = 32;
-    private const string NewLine = "\r\n"; // Players use Windows.
     private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     private readonly Lock _codeLock = new();
@@ -80,7 +78,7 @@ public class PlayerPack(ManagerPaths paths, IClientExtras? extras = null, IGroup
             var temp = File + ".tmp";
             try
             {
-                Write(temp, contents, remove);
+                var noteIt = new PackZip(File, Path.Combine(paths.Pack, "contents.json")).Write(temp, contents, Texts(contents, remove));
                 // Saved before the pack is out, so that a cut-off here cannot make the manager forget a file.
                 _shipped.Save([.. current, .. remove]);
                 try
@@ -92,6 +90,7 @@ public class PlayerPack(ManagerPaths paths, IClientExtras? extras = null, IGroup
                     _shipped.Save(before);
                     throw;
                 }
+                noteIt();
             }
             finally
             {
@@ -100,21 +99,13 @@ public class PlayerPack(ManagerPaths paths, IClientExtras? extras = null, IGroup
         }
     }
 
-    private static void Write(string target, ClientFileSet contents, IReadOnlyList<string> remove)
+    private static List<(string, IEnumerable<string>)> Texts(ClientFileSet contents, IReadOnlyList<string> remove)
     {
-        using var zip = new ZipArchive(System.IO.File.Create(target), ZipArchiveMode.Create);
-        contents.Each((source, parts) => zip.CreateEntryFromFile(source, string.Join('/', parts)));
-
-        AddText(zip, "MODS.txt", contents.Names.Select(OneLine).Order(StringComparer.OrdinalIgnoreCase));
+        var texts = new List<(string, IEnumerable<string>)> { ("MODS.txt", contents.Names.Select(OneLine).Order(StringComparer.OrdinalIgnoreCase)) };
         if (remove.Count > 0)
-            AddText(zip, "REMOVE-THESE-FILES.txt",
-                remove.Prepend("Delete these files from your SPT folder if you have them. They came with an earlier player pack."));
-    }
-
-    private static void AddText(ZipArchive zip, string name, IEnumerable<string> lines)
-    {
-        using var writer = new StreamWriter(zip.CreateEntry(name).Open(), new UTF8Encoding(false));
-        foreach (var line in lines) writer.Write(line + NewLine);
+            texts.Add(("REMOVE-THESE-FILES.txt",
+                remove.Prepend("Delete these files from your SPT folder if you have them. They came with an earlier player pack.")));
+        return texts;
     }
 
     // Names come from the Forge.

@@ -8,6 +8,7 @@ namespace Manager.Core.Mods;
 /// <summary>
 /// Copies of the mods to go back to (Memento). Full backups also hold the profiles, for the admin to use:
 /// nothing here ever writes to the live profiles. SPT must be stopped, except for a copy of client files only.
+/// Files that did not change are shared with the backup before, so nothing may write into a backup.
 /// </summary>
 public partial class BackupService(ManagerPaths paths, TimeProvider time)
 {
@@ -21,10 +22,10 @@ public partial class BackupService(ManagerPaths paths, TimeProvider time)
     /// <summary>Backs up profiles and mods, and returns the backup's folder. Keeps the last ten.</summary>
     public string Create(CancellationToken ct)
     {
-        Build(Incomplete, ct, copy =>
+        Build(Incomplete, ct, (copy, before) =>
         {
-            CopyFolder(paths.Profiles, Path.Combine(copy, Profiles), ct);
-            CopyFolder(paths.UserMods, Path.Combine(copy, Mods), ct);
+            CopyFolder(paths.Profiles, copy, Profiles, before, ct);
+            CopyFolder(paths.UserMods, copy, Mods, before, ct);
         });
 
         var made = time.GetUtcNow();
@@ -41,7 +42,7 @@ public partial class BackupService(ManagerPaths paths, TimeProvider time)
     public string CreateClientCopy(CancellationToken ct)
     {
         var part = paths.ClientUndo + ".part";
-        Build(part, ct, _ => { });
+        Build(part, ct, (_, _) => { });
         Delete(paths.ClientUndo);
         Directory.Move(part, paths.ClientUndo);
         return paths.ClientUndo;
@@ -150,17 +151,18 @@ public partial class BackupService(ManagerPaths paths, TimeProvider time)
 
     private static bool IsFolder(string path) => !IsLink(path) && Directory.Exists(path);
 
-    private void Build(string copy, CancellationToken ct, Action<string> addMore)
+    private void Build(string copy, CancellationToken ct, Action<string, string?> addMore)
     {
         Delete(copy);
+        var before = Newest();
         try
         {
             Directory.CreateDirectory(copy);
-            CopyFolder(paths.Client, Path.Combine(copy, Client), ct);
+            CopyFolder(paths.Client, copy, Client, before, ct);
             // Always there, so that a backup without it is known to be broken.
             if (File.Exists(paths.ModsJson)) File.Copy(paths.ModsJson, Path.Combine(copy, ModsJson));
             else File.WriteAllText(Path.Combine(copy, ModsJson), "[]");
-            addMore(copy);
+            addMore(copy, before);
             ct.ThrowIfCancellationRequested();
         }
         catch
@@ -170,19 +172,23 @@ public partial class BackupService(ManagerPaths paths, TimeProvider time)
         }
     }
 
-    private static void CopyFolder(string from, string to, CancellationToken ct)
+    private static void CopyFolder(string from, string copy, string name, string? before, CancellationToken ct)
     {
+        var to = Path.Combine(copy, name);
         if (IsLink(from)) throw new IOException($"user/{Path.GetFileName(from)} is a link.");
-        if (Directory.Exists(from)) CopyContents(from, to, ct);
+        if (Directory.Exists(from)) CopyContents(from, to, ct, before is null ? null : Path.Combine(before, name));
         else Directory.CreateDirectory(to);
     }
 
+    private string? Newest() => Directory.Exists(paths.Backups) ? NewestFirst().FirstOrDefault() : null;
+
+    private IEnumerable<string> NewestFirst() => Directory.GetDirectories(paths.Backups)
+        .Where(folder => BackupName().IsMatch(Path.GetFileName(folder)) && !IsLink(folder))
+        .OrderByDescending(folder => Path.GetFileName(folder), StringComparer.Ordinal);
+
     private void Prune(string current)
     {
-        var old = Directory.GetDirectories(paths.Backups)
-            .Where(folder => folder != current && BackupName().IsMatch(Path.GetFileName(folder)) && !IsLink(folder))
-            .OrderByDescending(folder => Path.GetFileName(folder), StringComparer.Ordinal)
-            .Skip(Kept - 1);
+        var old = NewestFirst().Where(folder => folder != current).Skip(Kept - 1).ToList();
         foreach (var folder in old)
         {
             try

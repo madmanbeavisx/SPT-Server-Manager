@@ -7,6 +7,7 @@ using System.Text.Json;
 using Manager.Core;
 using Manager.Core.Forge;
 using Manager.Core.GitHub;
+using Manager.Core.Headless;
 using Manager.Core.Mods;
 using Manager.Core.Server;
 using Manager.Core.Svm;
@@ -16,6 +17,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -37,6 +39,13 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
     public IReleases Releases { get; init; } = new NoReleases();
     public IOnlinePlayers Players { get; init; } = new NobodyKnown();
     public ISvmEnglish English { get; init; } = new FakeEnglish(null);
+    public FakeFikaHeadless HeadlessFika { get; } = new();
+    public FakeGame Game { get; } = new();
+    public FakeChat Chat { get; } = new();
+
+    /// <summary>Set for a panel that can run headless clients. Their game is a <see cref="SmallGame"/>.</summary>
+    public FakePlace? Headless { get; init; }
+
     public string? UpdaterDir { get; init; }
 
     /// <summary>Set for the version without Docker.</summary>
@@ -71,10 +80,17 @@ internal sealed class ManagerApp(string temp, string password = ManagerApp.Passw
         {
             services.AddSingleton<IForgeClient>(Forge);
             services.AddSingleton<IGitHub>(GitHub);
-            services.AddSingleton<IServerProcess>(Spt);
+            services.AddSingleton<IServerProcess>(s => new ServerWithHeadless(Spt, s.GetRequiredService<HeadlessFleet>()));
+            services.AddSingleton<IFikaHeadless>(HeadlessFika);
+            services.RemoveAll<IHeadlessPlace>();
+            if (Headless is not null) services.AddSingleton<IHeadlessPlace>(Headless);
+            services.AddSingleton(s => new GameCopies(s.GetRequiredService<HeadlessStore>(), SptVersion ?? "5.0.0", _ => "5.0.0", _ => new Drive("NTFS", long.MaxValue)));
             services.AddSingleton(Releases);
             if (SptSource is not null) services.AddSingleton(SptSource);
             services.AddSingleton(Players);
+            services.AddSingleton<IFikaGame>(Game);
+            services.AddSingleton<Manager.Web.Chat.IChatPlatform>(Chat);
+            services.Remove(services.Single(s => s.ImplementationType == typeof(Manager.Web.News.Clockwork))); // Tests say when.
             services.AddSingleton(English);
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton<ILoggerProvider>(Logs);
@@ -185,6 +201,21 @@ internal sealed class NoReleases : IReleases
 internal sealed class NobodyKnown : IOnlinePlayers
 {
     public Task<IReadOnlyList<OnlinePlayer>?> ReadAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<OnlinePlayer>?>(null);
+}
+
+/// <summary>What goes on in the game. Nothing is known while <see cref="View"/> is null.</summary>
+internal sealed class FakeGame : IFikaGame
+{
+    public GameView? View { get; set; } = new([], [], false);
+    public ConcurrentQueue<string> Said { get; } = new();
+
+    public Task<GameView?> ReadAsync(CancellationToken ct) => Task.FromResult(View);
+
+    public Task<int> SayAsync(string text, CancellationToken ct)
+    {
+        Said.Enqueue(text);
+        return Task.FromResult(View?.Players.Count ?? 0);
+    }
 }
 
 /// <summary>Everything written to the application's log.</summary>
@@ -325,7 +356,35 @@ internal sealed class ApiForge(string downloads) : IForgeClient
     public async Task<IReadOnlyList<ForgeDependency>> GetDependenciesAsync(int modId, string version, string sptVersion, CancellationToken ct)
     {
         await CallAsync(OnDependencies, ct);
-        return [];
+        return Dependencies.GetValueOrDefault(modId) ?? [];
+    }
+
+    public ConcurrentDictionary<int, ForgeDependency[]> Dependencies { get; } = new();
+
+    /// <summary>By the mod that needs them. A mod that is not in it accepts every version.</summary>
+    public ConcurrentDictionary<int, Dictionary<int, IReadOnlyList<string>>> Accepted { get; } = new();
+    public bool NeedsDown { get; set; }
+
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<ForgeDependency>>> GetDependenciesAsync(
+        IReadOnlyDictionary<int, string> mods, string sptVersion, CancellationToken ct)
+    {
+        await CallAsync(null, ct);
+        if (NeedsDown) throw new ForgeUnavailableException("The Forge can't be reached.");
+        return mods.Keys.ToDictionary(id => id, id => (IReadOnlyList<ForgeDependency>)(Dependencies.GetValueOrDefault(id) ?? []));
+    }
+
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> GetAcceptedAsync(int modId, string version, CancellationToken ct)
+    {
+        await CallAsync(null, ct);
+        return Accepted.GetValueOrDefault(modId) ?? [];
+    }
+
+    public ConcurrentDictionary<int, ReleaseNotes[]> Notes { get; } = new();
+
+    public async Task<IReadOnlyList<ReleaseNotes>> GetNotesAsync(int modId, CancellationToken ct)
+    {
+        await CallAsync(null, ct);
+        return Notes.GetValueOrDefault(modId) ?? [];
     }
 
     public void Refresh() => Interlocked.Increment(ref Refreshes);

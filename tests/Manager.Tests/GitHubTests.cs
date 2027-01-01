@@ -168,7 +168,9 @@ public sealed partial class GitHubTests : IDisposable
     {
         _site.Release("latest", "v1.0", ("Mod.zip", "abc", true));
 
-        Assert.Equal(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), (await _github.GetReleaseAsync("a", "b", null, default)).Published);
+        var release = await _github.GetReleaseAsync("a", "b", null, default);
+        Assert.Equal(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), release.Published);
+        Assert.Equal("Notes of " + release.Tag, release.Notes);
     }
 
     [Fact]
@@ -360,6 +362,7 @@ public sealed partial class GitHubTests : IDisposable
             {
                 tag_name = tag,
                 published_at = "2026-01-02T03:04:05Z",
+                body = "Notes of " + tag,
                 assets = files.Select(f => new
                 {
                     name = f.Name,

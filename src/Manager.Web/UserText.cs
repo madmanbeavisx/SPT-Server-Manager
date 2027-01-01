@@ -3,6 +3,7 @@ using Manager.Core.Archives;
 using Manager.Core.Files;
 using Manager.Core.Forge;
 using Manager.Core.GitHub;
+using Manager.Core.Headless;
 using Manager.Core.Mods;
 
 namespace Manager.Web;
@@ -27,7 +28,7 @@ internal sealed class UserText(ManagerSettings settings)
         BadHttpRequestException e => (e.StatusCode, ForStatus(e.StatusCode)),
         FileRefusedException => (StatusCodes.Status422UnprocessableEntity, Clean(error.Message)),
         FileChangedException => (StatusCodes.Status409Conflict, error.Message),
-        ModRefusedException => (StatusCodes.Status422UnprocessableEntity, Clean(error.Message)),
+        ModRefusedException or HeadlessRefusedException => (StatusCodes.Status422UnprocessableEntity, Clean(error.Message)),
         ForgeUnavailableException or GitHubUnavailableException => (StatusCodes.Status503ServiceUnavailable, Clean(error.Message)),
         ChangeFailedException or InvalidDataException or IOException or UnauthorizedAccessException =>
             (StatusCodes.Status500InternalServerError, Clean(error.Message)),

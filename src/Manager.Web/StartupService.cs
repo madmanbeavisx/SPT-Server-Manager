@@ -8,7 +8,7 @@ namespace Manager.Web;
 /// the page works meanwhile. The closing is done before the web server closes, which may have to wait for a download.
 /// </summary>
 internal sealed class StartupService(
-    OperationGate gate, IServerProcess server, StartGuard guard, UploadFolder uploads, SptTrial trial, StartupWork work) : IHostedLifecycleService
+    OperationGate gate, IServerProcess server, StartGuard guard, UploadFolder uploads, ModQueue queue, SptTrial trial, StartupWork work) : IHostedLifecycleService
 {
     private readonly Lock _lock = new();
     private Task? _closing;
@@ -17,6 +17,7 @@ internal sealed class StartupService(
     public Task StartingAsync(CancellationToken ct)
     {
         uploads.Clear();
+        queue.Open();
         trial.Begin();
         // An SPT that still runs uses the mods and profiles, so nothing else is done until the user has stopped it.
         if (guard.Leftover = server.TakeOverLeftover()) gate.LastError = StartGuard.LeftoverText;

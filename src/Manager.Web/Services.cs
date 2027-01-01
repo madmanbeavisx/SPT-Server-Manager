@@ -1,17 +1,23 @@
 using Manager.Core;
 using Manager.Core.Archives;
+using Manager.Core.Chat;
 using Manager.Core.ClientSettings;
 using Manager.Core.Files;
 using Manager.Core.Forge;
 using Manager.Core.GitHub;
+using Manager.Core.Headless;
 using Manager.Core.Host;
 using Manager.Core.Install;
 using Manager.Core.Mods;
 using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
+using Manager.Core.Restarts;
 using Manager.Core.Server;
 using Manager.Core.Svm;
 using Manager.Core.Updates;
+using Manager.Web.Chat;
+using Manager.Web.News;
+using Manager.Web.Restarts;
 
 namespace Manager.Web;
 
@@ -35,6 +41,7 @@ internal static class Services
 
         AddMods(services);
         AddSpt(services);
+        AddHeadless(services);
         services.AddSignIn();
 
         services.AddSingleton<UserText>();
@@ -76,6 +83,41 @@ internal static class Services
         services.AddSingleton<IStatusReader, StatusReader>();
         services.AddHostedService<StartupService>();
         services.AddHostedService<ClosingSignals>();
+        AddNews(services);
+    }
+
+    private static void AddNews(IServiceCollection services)
+    {
+        services.AddSingleton<IFikaGame>(s => new FikaGame(s.GetRequiredService<ManagerPaths>()));
+        services.AddSingleton<NewsHub>();
+        services.AddSingleton<GameWatch>();
+        services.AddSingleton<RestartStore>();
+        services.AddSingleton<RestartService>();
+        services.AddSingleton<IRestarts>(s => s.GetRequiredService<RestartService>());
+        AddChat(services);
+        services.AddHostedService<Clockwork>(); // Last, so that it is closed first and the bot can still tell of it.
+    }
+
+    private static void AddChat(IServiceCollection services)
+    {
+        services.AddSingleton<BotStore>();
+        services.AddSingleton<Changelogs>();
+        services.AddSingleton<EventTexts>();
+        services.AddSingleton<FactReader>();
+        services.AddSingleton<RaidQuestion>();
+        foreach (var command in new[]
+                 {
+                     typeof(StatusCommand), typeof(PlayersCommand), typeof(RaidsCommand), typeof(ModsCommand), typeof(UpdatesCommand),
+                     typeof(ChangelogCommand), typeof(QueueCommand), typeof(JoinCommand), typeof(ServerStartCommand), typeof(ServerStopCommand),
+                     typeof(ServerRestartCommand), typeof(RestartInCommand), typeof(RestartCancelCommand), typeof(HeadlessStartCommand),
+                     typeof(HeadlessStopCommand), typeof(HeadlessRestartCommand), typeof(SayCommand),
+                 })
+            services.AddSingleton(typeof(IBotCommand), command);
+        services.AddSingleton<IChatHandler, CommandDesk>();
+        services.AddSingleton<IChatPlatform, DiscordPlatform>();
+        services.AddSingleton<StatusChannel>();
+        services.AddSingleton<BotService>();
+        services.AddSingleton<UpdateWatch>();
     }
 
     private static void AddMods(IServiceCollection services)
@@ -97,6 +139,13 @@ internal static class Services
             return new UploadFolder(s.GetRequiredService<ManagerPaths>(), text => log.LogWarning("{Text}", text));
         });
         services.AddSingleton<UploadPlanner>();
+        services.AddSingleton(s =>
+        {
+            var log = s.GetRequiredService<ILogger<ModQueue>>();
+            return new ModQueue(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<IModStore>(), text => log.LogWarning("{Text}", text));
+        });
+        services.AddSingleton<QueuePlanner>();
+        services.AddSingleton(s => new DependencyCheck(s.GetRequiredService<IForgeClient>(), Settings(s).SptVersion));
         services.AddSingleton<GitHubUpdates>();
         services.AddSingleton<IGitHub>(s => new GitHubClient(
             GitHubClient.CreateHandler(), s.GetRequiredService<TimeProvider>(), s.GetRequiredService<UploadFolder>()));
@@ -115,7 +164,8 @@ internal static class Services
         services.AddSingleton<IModsChanged>(s => new ModsChangedGroup(
             s.GetRequiredService<NarcoNetSettingsFile>(), // First, as it decides what the others send.
             new PackRebuilder(s.GetRequiredService<IPlayerPack>()),
-            new ServedClientFiles(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<IClientExtras>())));
+            new ServedClientFiles(s.GetRequiredService<ManagerPaths>(), s.GetRequiredService<IClientExtras>()),
+            new HeadlessRenewal(s.GetRequiredService<HeadlessFleet>()))); // Last, when the others have written their files.
         services.AddSingleton<ChangeRunner>();
         services.AddSingleton(s => new FileEditor(s.GetRequiredService<ManagerPaths>(),
         [
@@ -146,11 +196,43 @@ internal static class Services
             // In the container nothing else can have the port.
             IServerSettings[] checks = Settings(s).Standalone is null ? [] : [new FreePort(SptAddress.Port)];
             // The kept settings first, then the ones the manager insists on.
-            return new SptServerProcess(
+            return new ServerWithHeadless(new SptServerProcess(
                 s.GetRequiredService<ISptControl>(), s.GetRequiredService<IHealthProbe>(), log,
                 s.GetRequiredService<TimeProvider>(), [.. checks, kept, s.GetRequiredService<SptSettings>(),
-                    new SaveMod(Settings(s).Standalone?.SaveMod ?? Path.Combine(AppContext.BaseDirectory, "save-on-close"), s.GetRequiredService<ManagerPaths>(), log.AddFromManager)]);
+                    new SaveMod(Settings(s).Standalone?.SaveMod ?? Path.Combine(AppContext.BaseDirectory, "save-on-close"), s.GetRequiredService<ManagerPaths>(), log.AddFromManager)]), s.GetRequiredService<HeadlessFleet>());
         });
+    }
+
+    private static void AddHeadless(IServiceCollection services)
+    {
+        services.AddSingleton<HeadlessStore>();
+        services.AddSingleton(s => new GameCopies(s.GetRequiredService<HeadlessStore>(), Settings(s).SptVersion));
+        services.AddSingleton<IFikaHeadless>(s => new FikaHeadless(s.GetRequiredService<ManagerPaths>()));
+        services.AddSingleton<IHeadlessPlace>(s =>
+        {
+            var (store, copies) = (s.GetRequiredService<HeadlessStore>(), s.GetRequiredService<GameCopies>());
+            return new WindowsPlace(id => new ClientFolder(copies.CopyIn(store.Load().Folder!), id).Folder, Settings(s).DataDir);
+        });
+        services.AddSingleton<ClientPreparation>();
+        services.AddSingleton(_ => new SptReach());
+        services.AddSingleton(s => new HeadlessPreparer(
+            s.GetRequiredService<HeadlessStore>(), s.GetRequiredService<GameCopies>(), s.GetRequiredService<IModStore>(),
+            new HeadlessPlugin(s.GetRequiredService<IGitHub>(), s.GetRequiredService<ModArchive>(), Path.Combine(Settings(s).DataDir, "headless-plugin")),
+            s.GetRequiredService<ClientPreparation>(), s.GetRequiredService<SptReach>(), Settings(s).BackendIp));
+        services.AddSingleton(s =>
+        {
+            var (gate, preparer) = (s.GetRequiredService<OperationGate>(), s.GetRequiredService<HeadlessPreparer>());
+            return new HeadlessSupervisor(s.GetServices<IHeadlessPlace>().ToList(), async (id, ct) =>
+            {
+                // A client that starts again by itself must not copy mods that are half changed.
+                while (gate.Current is { IsChange: true }) await Task.Delay(500, ct);
+                return await preparer.GetReadyAsync(id, ct);
+            }, new Uri($"https://127.0.0.1:{SptAddress.Port}"), s.GetRequiredService<TimeProvider>());
+        });
+        services.AddSingleton(s => new HeadlessFleet(
+            s.GetRequiredService<HeadlessStore>(), s.GetRequiredService<HeadlessSupervisor>(), s.GetRequiredService<IFikaHeadless>(),
+            s.GetRequiredService<TimeProvider>(), s.GetRequiredService<LogBuffer>().AddFromManager));
+        services.AddSingleton<IHeadlessControl, HeadlessControl>();
     }
 
     private static ISptControl SptControl(IServiceProvider services)

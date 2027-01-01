@@ -3,8 +3,8 @@ using System.Text.Json;
 
 namespace Manager.Core.Server;
 
-/// <summary>Remembers in a file which process SPT is, for when the manager itself ends unexpectedly (Memento).</summary>
-public sealed class RunningSpt(string dataDir)
+/// <summary>Remembers in a file which process SPT or a headless client is, for when the manager itself ends unexpectedly (Memento).</summary>
+public sealed class RunningSpt(string dataDir, string fileName = "spt-process.json")
 {
     // Linux gives the start time only roughly.
     private static readonly TimeSpan Tolerance = TimeSpan.FromSeconds(2);
@@ -12,7 +12,7 @@ public sealed class RunningSpt(string dataDir)
 
     private sealed record Saved(int Id, DateTimeOffset Started);
 
-    private string FileName => Path.Combine(dataDir, "spt-process.json");
+    private string FileName => Path.Combine(dataDir, fileName);
 
     public void Write(Process process)
     {

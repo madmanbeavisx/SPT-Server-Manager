@@ -116,6 +116,14 @@ public sealed class PairTests : IDisposable
     /// <summary>Knows Fika's versions as "version constraint", joined by "|".</summary>
     private sealed class Fikas(string server, string client) : IForgeClient
     {
+        public Task<IReadOnlyList<ReleaseNotes>> GetNotesAsync(int modId, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<int, IReadOnlyList<ForgeDependency>>> GetDependenciesAsync(
+            IReadOnlyDictionary<int, string> mods, string sptVersion, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> GetAcceptedAsync(int modId, string version, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<ForgeMod> GetModAsync(int modId, string sptVersion, string? version, CancellationToken ct)
         {
             var found = (modId == FikaMods.Server ? server : client).Split('|').Select(v => v.Split(' ', 2))

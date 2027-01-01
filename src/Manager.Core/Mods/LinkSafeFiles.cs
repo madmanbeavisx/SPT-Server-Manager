@@ -50,6 +50,17 @@ internal static class LinkSafeFiles
     private static extern int LinuxRename(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string from, [MarshalAs(UnmanagedType.LPUTF8Str)] string to);
 
+    /// <summary>Gives a file a second name. Returns false where the disk cannot do that, such as between two disks.</summary>
+    public static bool TryHardLink(string path, string target) =>
+        OperatingSystem.IsWindows() ? CreateHardLink(path, target, 0) : LinuxLink(target, path) == 0;
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateHardLink(string path, string target, nint security);
+
+    [DllImport("libc.so.6", EntryPoint = "link", SetLastError = true)]
+    private static extern int LinuxLink(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string target, [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
     /// <summary>
     /// Gives a folder the group and mode of another one. As far as possible: some disks do not know them, and
     /// that must not stop the caller.
@@ -141,9 +152,11 @@ internal static class LinkSafeFiles
     /// <summary>
     /// Copies everything in a folder. A link is made again as a link, and special files are left out.
     /// </summary>
-    public static void CopyContents(string from, string to, CancellationToken ct = default)
+    /// <param name="before">An earlier copy that nobody writes to. Files that did not change since are shared with it. Null for none.</param>
+    public static void CopyContents(string from, string to, CancellationToken ct = default, string? before = null)
     {
         Directory.CreateDirectory(to);
+        if (before is not null && (IsLink(before) || !Directory.Exists(before))) before = null;
         foreach (var entry in Directory.GetFileSystemEntries(from))
         {
             ct.ThrowIfCancellationRequested();
@@ -155,9 +168,16 @@ internal static class LinkSafeFiles
                 else File.CreateSymbolicLink(copy, target);
             }
             else if (IsSpecial(entry)) continue;
-            else if (Directory.Exists(entry)) CopyContents(entry, copy, ct);
-            else File.Copy(entry, copy);
+            else if (Directory.Exists(entry)) CopyContents(entry, copy, ct, before is null ? null : Path.Combine(before, Path.GetFileName(entry)));
+            else if (before is null || !TryShare(entry, Path.Combine(before, Path.GetFileName(entry)), copy)) File.Copy(entry, copy);
         }
+    }
+
+    private static bool TryShare(string file, string before, string copy)
+    {
+        var (now, then) = (new FileInfo(file), new FileInfo(before));
+        return then.Exists && then.LinkTarget is null && !IsSpecial(before)
+            && now.Length == then.Length && now.LastWriteTimeUtc == then.LastWriteTimeUtc && TryHardLink(copy, before);
     }
 
     /// <summary>Deletes the folders above a removed entry that are now empty, but never the root.</summary>

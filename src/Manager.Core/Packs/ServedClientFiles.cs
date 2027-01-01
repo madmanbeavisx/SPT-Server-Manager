@@ -96,8 +96,12 @@ public sealed class ServedClientFiles(ManagerPaths paths, IClientExtras? extras 
         else Directory.CreateDirectory(folder, FolderMode);
     }
 
-    private static bool IsSame(string one, string other) =>
-        File.Exists(other) && new FileInfo(one).Length == new FileInfo(other).Length && Hash(one).SequenceEqual(Hash(other));
+    /// <summary>Copies keep their date, so most files need not be read, which takes long on a slow disk.</summary>
+    private static bool IsSame(string one, string other)
+    {
+        var (from, to) = (new FileInfo(one), new FileInfo(other));
+        return to.Exists && from.Length == to.Length && (from.LastWriteTimeUtc == to.LastWriteTimeUtc || Hash(one).SequenceEqual(Hash(other)));
+    }
 
     private static byte[] Hash(string file)
     {

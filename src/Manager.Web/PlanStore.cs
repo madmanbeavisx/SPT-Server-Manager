@@ -28,7 +28,7 @@ internal sealed class PlanStore(TimeProvider time, UploadFolder uploads)
         {
             if (generation != _generation) return false;
             Drop(p => p.Until <= time.GetUtcNow());
-            if (HasUpload(plan)) Drop(p => HasUpload(p.Plan));
+            if (plan.Changes.Any(uploads.Holds)) Drop(p => p.Plan.Changes.Any(uploads.Holds));
             if (_plans.Count == Most) Drop(p => p == _plans[0]);
             _plans.Add((plan, time.GetUtcNow() + Life));
             return true;
@@ -66,6 +66,4 @@ internal sealed class PlanStore(TimeProvider time, UploadFolder uploads)
             uploads.Delete(entry.Plan);
         }
     }
-
-    private static bool HasUpload(ChangePlan plan) => plan.Changes.Any(c => c.Upload is not null);
 }

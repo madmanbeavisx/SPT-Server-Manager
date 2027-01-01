@@ -7,9 +7,9 @@ public sealed partial class LogBuffer
 {
     private const int MaxLines = 200, MaxLength = 2000;
 
-    /// <summary>What SPT writes each time <see cref="FikaPlayers"/> asks. It would push everything else out.</summary>
+    /// <summary>What SPT writes each time <see cref="FikaPlayers"/> or <see cref="FikaGame"/> asks. It would push everything else out.</summary>
     private static readonly HashSet<string> OwnRequests =
-        [.. FikaPlayers.Questions.Select(question => "[Client Request] /" + FikaPlayers.Address + question)];
+        [.. FikaPlayers.Questions.Concat(FikaGame.Requests).Select(question => "[Client Request] /" + FikaPlayers.Address + question)];
 
     private readonly Lock _lock = new();
     private readonly Queue<string> _lines = new();

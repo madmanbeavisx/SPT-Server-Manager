@@ -9,6 +9,8 @@ using Manager.Core.NarcoNet;
 using Manager.Core.Packs;
 using Manager.Core.Server;
 using Manager.Core.Svm;
+using Manager.Web.Chat;
+using Manager.Web.Restarts;
 using Microsoft.Net.Http.Headers;
 
 namespace Manager.Web;
@@ -22,6 +24,8 @@ internal static class Endpoints
     private sealed record PlanRequest(string? Kind, int[]? ModIds);
     private sealed record GitHubRequest(string? Link);
     private sealed record ApplyRequest(Guid PlanId);
+
+    private sealed record QueueRequest(Guid Id);
 
     private sealed record SaveRequest(string? Path, string? Text, string? Version);
 
@@ -77,6 +81,12 @@ internal static class Endpoints
             }));
         api.MapPost("/apply", (ApplyRequest request, IModChanges changes) => { changes.Apply(request.PlanId); return Begun(); });
 
+        api.MapGet("/queue", (ModQueue queue, IModStore store) => Queue(queue, store.Load()));
+        api.MapPost("/queue/add", (ApplyRequest request, IModChanges changes) => { changes.Enqueue(request.PlanId); return Done(); });
+        api.MapPost("/queue/remove", (QueueRequest request, IModChanges changes) => { changes.Dequeue(request.Id); return Done(); });
+        api.MapPost("/queue/clear", (IModChanges changes) => { changes.Dequeue(null); return Done(); });
+        api.MapPost("/queue/plan", async (IModChanges changes, CancellationToken ct) => Planned(await changes.PlanQueueAsync(ct)));
+
         api.MapGet("/files", (IFileEditing files) => new { groups = files.List() });
         api.MapGet("/files/text", (string? path, IFileEditing files, UserText text) => Text(files.Read(path ?? ""), text));
         api.MapPost("/files/save", async (SaveRequest request, IFileEditing files, UserText text) => Text(await files.SaveAsync(
@@ -110,6 +120,9 @@ internal static class Endpoints
         api.MapPost("/svm/delete", async (SvmRequest request, ISvmEditing svm) => { await svm.DeleteAsync(NameOf(request)); return Done(); });
 
         api.MapClientSettings();
+        api.MapRestarts();
+        api.MapChat();
+        api.MapHeadless();
 
         api.MapPost("/fika/retry", (IModChanges changes) => { changes.RetryFika(); return Begun(); });
     }
@@ -137,6 +150,7 @@ internal static class Endpoints
 
     private static async Task<IResult> PlanAsync(PlanRequest request, IModChanges changes, CancellationToken ct)
     {
+        if (request is { Kind: "fix", ModIds: [var broken] }) return Planned(await changes.PlanRepairAsync(broken, ct));
         ChangeKind kind = request.Kind switch
         {
             "install" => ChangeKind.Install,
@@ -221,8 +235,29 @@ internal static class Endpoints
             name = c.Name,
             version = c.Upload is null || c.Source is not null ? c.Version?.Version : null, // An upload's own version is not known.
             adds = c.Upload?.Adds,
+            neededBy = c.NeededBy,
         }),
         warnings = plan.Warnings,
+        repairs = plan.Repairs?.Name,
+        queueOnly = plan.QueueOnly,
+        queued = plan.Entries is not null,
+    });
+
+    private static IResult Queue(ModQueue queue, IReadOnlyList<InstalledMod> installed) => Results.Ok(new
+    {
+        revision = queue.Revision, // First, so that a change meanwhile makes the page ask again.
+        trouble = queue.Trouble,
+        entries = queue.Pending().Select(e => new
+        {
+            id = e.Id,
+            kind = e.Repairs ? "fix" : e.Kind.ToString().ToLowerInvariant(),
+            name = e.Name,
+            version = e.Archive is null || e.Source is not null ? e.Version : null, // An upload's own version is not known.
+            from = e.Kind == ChangeKind.Update ? installed.FirstOrDefault(m => e.ModIds.Contains(m.ModId))?.Version : null,
+            uploaded = e.Archive is not null && e.Source is null,
+            gone = e.Archive is not null && queue.FileOf(e) is null,
+            extras = e.Extras.Select(x => new { name = x.Name, version = x.Version, neededBy = x.NeededBy }),
+        }),
     });
 
     // The link is all a player has, so it works without signing in.

@@ -23,7 +23,7 @@ public sealed record GitHubSource(string Owner, string Repo, string Tag, string 
 public sealed record GitHubFile(string Name, long Size, string? Sha256);
 
 /// <summary>A release with those of its files that can hold a mod.</summary>
-public sealed record GitHubRelease(string Tag, IReadOnlyList<GitHubFile> Archives, DateTimeOffset? Published = null);
+public sealed record GitHubRelease(string Tag, IReadOnlyList<GitHubFile> Archives, DateTimeOffset? Published = null, string? Notes = null);
 
 /// <summary>The repository has no full release, or cannot be seen.</summary>
 public sealed class NoReleaseException(string message) : ModRefusedException(message);

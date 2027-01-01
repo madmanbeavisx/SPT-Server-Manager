@@ -40,7 +40,7 @@ public abstract class LocalSptControl(SptProgram program, LogBuffer log) : ISptC
         if (!File.Exists(program.File)) throw new FileNotFoundException($"{program.File} is missing.");
         var start = Prepare(program);
         start.WorkingDirectory = program.SptDir;
-        foreach (var name in start.Environment.Keys.Where(IsOwn).ToList()) start.Environment.Remove(name);
+        HideOwnSettings(start);
         if (program.DotnetDir is not null) start.Environment["DOTNET_ROOT"] = program.DotnetDir;
 
         var process = ProcessLauncher.Launch(start);
@@ -115,6 +115,11 @@ public abstract class LocalSptControl(SptProgram program, LogBuffer log) : ISptC
         {
             // There is nothing left.
         }
+    }
+
+    internal static void HideOwnSettings(ProcessStartInfo start)
+    {
+        foreach (var name in start.Environment.Keys.Where(IsOwn).ToList()) start.Environment.Remove(name);
     }
 
     private static bool IsOwn(string name) => OwnSettings.Any(own => name.StartsWith(own, StringComparison.OrdinalIgnoreCase));

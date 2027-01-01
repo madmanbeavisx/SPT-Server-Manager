@@ -12,6 +12,16 @@ public interface IForgeClient
 
     Task<IReadOnlyList<ForgeDependency>> GetDependenciesAsync(int modId, string version, string sptVersion, CancellationToken ct);
 
+    /// <summary>The same for several mods and their versions, in one request. A mod that the Forge does not know is missing.</summary>
+    Task<IReadOnlyDictionary<int, IReadOnlyList<ForgeDependency>>> GetDependenciesAsync(
+        IReadOnlyDictionary<int, string> mods, string sptVersion, CancellationToken ct);
+
+    /// <summary>For each mod that this version needs, all the versions of it that suit it.</summary>
+    Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> GetAcceptedAsync(int modId, string version, CancellationToken ct);
+
+    /// <summary>What is new in the last releases of a mod.</summary>
+    Task<IReadOnlyList<ReleaseNotes>> GetNotesAsync(int modId, CancellationToken ct);
+
     /// <summary>The newest released SPT that the Forge knows, or null.</summary>
     Task<SptRelease?> GetNewestSptAsync(CancellationToken ct);
 

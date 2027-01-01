@@ -63,6 +63,16 @@ public sealed class ServedClientFilesTests : IDisposable
     }
 
     [Fact]
+    public void Files_with_the_same_size_and_date_are_not_read()
+    {
+        var mod = Mod(1, "1", "BepInEx/plugins/a.dll");
+        _served.ModsChanged([mod]);
+        var source = Path.Combine(_paths.ClientFiles(1), "BepInEx/plugins/a.dll");
+        using (new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.None)) _served.ModsChanged([mod]); // Reading it would fail.
+        Assert.Equal(["plugins/a.dll"], Files());
+    }
+
+    [Fact]
     public void Unchanged_files_are_left_alone()
     {
         var mod = Mod(1, "1", "BepInEx/plugins/a.dll");

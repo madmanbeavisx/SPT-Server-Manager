@@ -112,6 +112,15 @@ public sealed class SyncSettings(ManagerPaths paths, IModStore store)
     public static bool IsSent(string text, string path, bool groups = true) =>
         new SyncConfig(text, groups).SendingOf(new SyncMod(path, [path], false)) == Sending.Everyone;
 
+    /// <summary>Which files headless clients get by NarcoNet's settings. All of them if there are none.</summary>
+    public Func<string, bool> ForHeadless()
+    {
+        if (Find() is not { ConfigFile: { } name } install || !name.EndsWith("ml", StringComparison.Ordinal)) return _ => true;
+        var file = Path.Combine(paths.UserMods, install.Folder, name);
+        if (IsLink(file) || IsSpecial(file)) throw new FileRefusedException("NarcoNet's settings are not a normal file.");
+        return new SyncConfig(EditableText.Decode(File.ReadAllBytes(file)), install.HasGroups).IsOnHeadless;
+    }
+
     /// <summary>The text with the change made.</summary>
     public string Change(string text, SyncChange change)
     {

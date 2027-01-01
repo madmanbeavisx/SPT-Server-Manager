@@ -169,7 +169,8 @@ public sealed class GitHubClient : IGitHub
                     digest?.StartsWith(sha256, StringComparison.Ordinal) == true ? digest[sha256.Length..] : null));
             }
             return new GitHubRelease(answer.RootElement.GetProperty("tag_name").GetString() ?? throw new JsonException(), archives,
-                answer.RootElement.TryGetProperty("published_at", out var day) && day.ValueKind == JsonValueKind.String ? day.GetDateTimeOffset() : null);
+                answer.RootElement.TryGetProperty("published_at", out var day) && day.ValueKind == JsonValueKind.String ? day.GetDateTimeOffset() : null,
+                answer.RootElement.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String ? body.GetString() : null);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {

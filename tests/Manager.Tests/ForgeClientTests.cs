@@ -237,6 +237,36 @@ public sealed class ForgeClientTests : IDisposable
     }
 
     [Fact]
+    public async Task Needs_of_several_mods_take_one_request()
+    {
+        _forge.Reply = _ => Json("""{"success":true,"data":{"1:1.0.0":[{"id":5,"name":"Library","conflict":false,"dependencies":[]}],"2:2.0":[]}}""");
+        var needs = await Client().GetDependenciesAsync(new Dictionary<int, string> { [2] = "2.0", [1] = "1.0.0", [3] = "9" }, "5.0.0", _ct);
+
+        Assert.Equal([1, 2], needs.Keys.Order());
+        Assert.Equal("Library", Assert.Single(needs[1]).Name);
+        Assert.Contains("mods=1%3A1.0.0%2C2%3A2.0%2C3%3A9&spt_version=5.0.0", Assert.Single(_forge.Requests).Url);
+    }
+
+    [Fact]
+    public async Task Accepted_versions_are_those_of_the_asked_release()
+    {
+        _forge.Reply = _ => Json("""{"success":true,"data":[{"version":"2.0.0","dependencies":[{"id":902,"versions":[{"version":"2.0.0"},{"version":"1.9.0"}]}]}]}""");
+        var accepted = await Client().GetAcceptedAsync(918, "2.0.0", _ct);
+
+        Assert.Equal(["2.0.0", "1.9.0"], accepted[902]);
+        Assert.Contains("/mod/918/versions?include=dependencies&filter%5Bversion%5D=2.0.0", Assert.Single(_forge.Requests).Url);
+    }
+
+    [Fact]
+    public async Task Release_notes_come_with_their_versions()
+    {
+        _forge.Reply = _ => Json("""{"success":true,"data":[{"id":2,"version":"1.1.0","description":"<p>New</p>"},{"id":1,"version":"1.0.0","description":null}]}""");
+
+        Assert.Equal([new("1.1.0", "<p>New</p>"), new("1.0.0", "")], await Client().GetNotesAsync(5, _ct));
+        Assert.Contains("/mod/5/versions?per_page=20&sort=-version", Assert.Single(_forge.Requests).Url);
+    }
+
+    [Fact]
     public async Task No_installed_mods_makes_no_request()
     {
         var report = await Client().GetUpdatesAsync(new Dictionary<int, string>(), "5.0.0", _ct);

@@ -124,6 +124,65 @@ public sealed class PlayerPackTests : IDisposable
         Assert.Equal(["BepInEx/plugins/a.dll"], ToRemove());
     }
 
+    private sealed class Extras(string file) : IClientExtras
+    {
+        public string Name => "Settings";
+        public IReadOnlyList<ExtraClientFile> Files() => [new("BepInEx/config/settings.json", file)];
+    }
+
+    /// <summary>Changes a file so that only reading it would show it.</summary>
+    private void ChangeUnnoticed(int id, string file)
+    {
+        var path = Path.Combine(_paths.ClientFiles(id), file);
+        var (time, text) = (File.GetLastWriteTimeUtc(path), File.ReadAllText(path));
+        File.WriteAllText(path, new string('x', text.Length));
+        File.SetLastWriteTimeUtc(path, time);
+    }
+
+    [Fact]
+    public void A_changed_setting_does_not_pack_the_mods_again()
+    {
+        var settings = Path.Combine(_temp, "settings.json");
+        File.WriteAllText(settings, "one");
+        var pack = new PlayerPack(_paths, new Extras(settings));
+        var mod = Mod(1, "One", "1.0.0", "BepInEx/plugins/a.dll", "BepInEx/plugins/b.dll");
+        pack.Rebuild([mod]);
+        ChangeUnnoticed(1, "BepInEx/plugins/a.dll");
+
+        File.WriteAllText(settings, "two");
+        pack.Rebuild([mod]);
+
+        var zip = Zip();
+        Assert.Equal("two", zip["BepInEx/config/settings.json"]);
+        Assert.Equal("1.0.0 BepInEx/plugins/a.dll", zip["BepInEx/plugins/a.dll"]);
+        Assert.Equal(["BepInEx/config/settings.json", "BepInEx/plugins/a.dll", "BepInEx/plugins/b.dll", "MODS.txt"], zip.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Changed_added_and_removed_mods_are_all_in_the_next_pack()
+    {
+        _pack.Rebuild([Mod(1, "One", "1.0.0", "BepInEx/plugins/a.dll"), Mod(2, "Two", "1.0.0", "BepInEx/plugins/b.dll"), Mod(3, "Three", "1.0.0", "BepInEx/plugins/c.dll")]);
+        _pack.Rebuild([Mod(1, "One", "1.0.0", "BepInEx/plugins/a.dll"), Mod(2, "Two", "2.0.0", "BepInEx/plugins/b.dll"), Mod(4, "Four", "1.0.0", "BepInEx/plugins/d.dll")]);
+
+        var zip = Zip();
+        Assert.Equal(["BepInEx/plugins/a.dll", "BepInEx/plugins/b.dll", "BepInEx/plugins/d.dll", "MODS.txt", RemoveList], zip.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("2.0.0 BepInEx/plugins/b.dll", zip["BepInEx/plugins/b.dll"]);
+        Assert.Equal(["BepInEx/plugins/c.dll"], ToRemove());
+        Assert.Equal("Four 1.0.0\r\nOne 1.0.0\r\nTwo 2.0.0\r\n", zip["MODS.txt"]);
+    }
+
+    [Theory]
+    [InlineData("player-pack.zip")]
+    [InlineData("contents.json")]
+    public void A_damaged_file_of_the_last_pack_gives_a_whole_new_one(string file)
+    {
+        var mod = Mod(1, "One", "1.0.0", "BepInEx/plugins/a.dll");
+        _pack.Rebuild([mod]);
+        File.WriteAllText(Path.Combine(_paths.Pack, file), "broken");
+        _pack.Rebuild([mod]);
+        Assert.Equal("1.0.0 BepInEx/plugins/a.dll", Zip()["BepInEx/plugins/a.dll"]);
+    }
+
     [Fact]
     public void Nothing_to_ship_makes_no_pack()
     {

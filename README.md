@@ -122,6 +122,7 @@ The container does not run the raids. The player who starts a raid hosts it on t
 |---|---|---|
 | 6969 TCP | this server | SPT and Fika. Players need it. |
 | 8080 TCP | this server | The manager's page and the player pack. Keep it in your own network. |
+| 25566 UDP and up | this server | One for each [headless client](#headless-clients), if you have any. |
 | 25565 UDP | the PC that hosts a raid | Fika's default port for raids. Set in Fika's settings in the game. |
 
 To use another port for the page, change the **left** number in `compose.yaml`, for example `"8081:8080"`, and run `docker compose up -d`.
@@ -153,7 +154,7 @@ To use another port for the page, change the **left** number in `compose.yaml`, 
 
 ## Tabs and cards
 
-The page has the tabs Server, Mods, Client mods, Files and Stats, and one each for NarcoNet and SVM if they are installed. In a wide window you can drag a card by its title and resize it from its lower right corner. The **⋯** button on a card does the same with the keyboard. Each browser remembers its own layout, and **Reset layout** puts back the open tab. In a narrow window, such as on a phone, the cards are below each other.
+The page has the tabs Server, Mods, Client mods, Headless, Files and Stats, and one each for NarcoNet and SVM if they are installed. In a wide window you can drag a card by its title and resize it from its lower right corner. The **⋯** button on a card does the same with the keyboard. Each browser remembers its own layout, and **Reset layout** puts back the open tab. In a narrow window, such as on a phone, the cards are below each other.
 
 ## Players online
 
@@ -199,6 +200,66 @@ NarcoNet then sets the settings itself, at each player's next game start. SPT do
 - **This does not stop cheating.** A player who removes the plugin can change everything again.
 - Fika's own file also holds network settings of one player. Leave those as the player's own.
 - A few mods only use a new value after the game is started again.
+
+## Headless clients
+
+A headless client is the game without a picture. It hosts raids, so that no player's PC has to. For now this needs the manager [without Docker](#without-docker) on Windows.
+
+You need:
+
+- a game with the same SPT version on the same computer, such as the one you play with. It is only read.
+- an NTFS drive with about 85 GB of free space. All clients share one copy of the game, and each further one takes about 1 GB.
+- about 2 GB of free memory for each client that waits, and up to 8 GB for each one with a raid.
+
+1. Open the **Headless** tab, enter the folder of your game and a folder for the headless clients, and click **Copy the game**. SPT keeps running meanwhile.
+2. Click **New client**. Enter the address that players reach this computer by, and a UDP port that nothing else has. The first one is 25566.
+3. Open that UDP port in the Windows firewall, and for players from outside also in the router.
+
+After about a minute the client waits for players. In the game they choose the headless client as the host of the raid. They see its name after the next restart of SPT.
+
+Good to know:
+
+- Headless clients get the client mods and settings that you send to players. You can leave out mods that they do not need. With NarcoNet, its tab decides that.
+- They stop and start together with SPT. Before you stop SPT or change mods, the page tells you if a raid is running on one. That raid ends.
+- After a change of client mods or settings, a client starts again as soon as it has no raid.
+- After an update of SPT, update your game and click **Copy the game again**. Only changed files are copied.
+- One client hosts one raid at a time. For two raids at once you need two, and the memory for both.
+- The plugin for headless clients, Fika.Headless, is made by the Fika team and is downloaded from [their page](https://github.com/project-fika/Fika-Headless).
+
+## Planned restarts
+
+On the **Server** tab, under **Planned restarts**, choose days, a time and a time zone. Or click **Begin countdown** to restart once.
+
+- Players are warned 30, 10 and 1 minute before, in the game and, with the bot, in Discord.
+- If a raid runs, the restart waits until it has ended, 60 minutes at most. You can change that. Then there is one last warning of a minute. A raid that begins in that minute does not stop the restart.
+- A restart that was missed because the manager was off is skipped. An SPT that is stopped stays stopped.
+- **Make the queued mod changes at the same time** applies the [queue](#mods) then. If that does not work, SPT restarts without them, and the page says why.
+
+## Discord bot
+
+The bot shows in Discord whether the server is up, and people with the right role can control it from there. It is part of the manager, so it is offline when the manager is. It opens no port.
+
+1. Open the **Discord** tab and follow its steps: make a bot on Discord's page for developers, paste its token, and add it to your Discord server.
+2. Choose a status channel. Make a new one for it, as the bot renames it to 🟢server-status or 🔴server-status. Most people let everyone read it and only the bot write in it.
+3. Choose a channel for news, and the roles.
+
+| Command | Who can use it |
+|---|---|
+| `/status`, `/players`, `/raids`, `/mods`, `/updates`, `/changelog`, `/queue` | everyone |
+| `/join`: address, versions and the link to the player pack | roles of players |
+| `/server start`, `stop`, `restart` | roles that may control |
+| `/restart-in`, `/restart-cancel` | roles that may control |
+| `/headless start`, `stop`, `restart` | roles that may control |
+| `/say`: a message in the game to everyone online | roles that may control |
+
+Good to know:
+
+- Without a chosen role nobody can use the commands that need one, not even the owner of the Discord server.
+- Stopping and restarting asks first and shows who plays. Only the person who asked sees that and the answer.
+- Discord lets a channel be renamed about twice in 10 minutes. So it turns red after the server was down for 2 minutes, and may turn green a few minutes late.
+- If the computer itself goes down, nothing can turn the channel red. **Last checked** in the status message then shows an old time.
+- The token is in `discord-token` in the manager's data folder. The page never shows it again, and it is not in logs or backups. If somebody else has it, click **Reset Token** on Discord's page.
+- The bot cannot read messages or the list of members.
 
 ## NarcoNet
 
@@ -264,7 +325,7 @@ Sign out of the manager before you open SPT's panel. Browsers send cookies to ev
 | `data/spt/mods` | server mods |
 | `data/manager/backups` | the last 10 backups, one from before each server mod change |
 
-These backups are only made when server mods change. For your own, stop the container and copy the whole `data` folder as root, so that the owners stay the same:
+Files that did not change are shared between these backups, so ten of them take little more space than one. Copy a file out before you edit it. These backups are only made when server mods change. For your own, stop the container and copy the whole `data` folder as root, so that the owners stay the same:
 
 ```bash
 docker compose stop
@@ -303,6 +364,8 @@ Players then need the new address in their launcher. Leave the old server stoppe
 ## Update
 
 - **Mods:** with the buttons on the page. Send players the new pack afterwards.
+  - To change several mods with one restart, click **Add to queue** in each confirm window, then **Apply all** in the queue above the installed mods. It works for installs, updates, uploads, GitHub links and removals, takes the newest versions at that moment and shows them first. What cannot be done is left out and stays in the queue. If SPT does not accept the result, everything is undone and the queue stays.
+  - Mods from the Forge bring the mods they need. If one is missing or too old later, the list says so and **Fix** gets it. For uploads and mods from GitHub, you have to look after this yourself.
   - While the page is open, it looks for updates every 30 minutes. **Check for updates** asks the Forge and GitHub at once. The Forge itself can take about 5 minutes to show a new version. Without the button, a new release on GitHub can take 2 hours to show up, because GitHub only allows 60 questions an hour.
 - **The manager:** the page says when there is a new version. Run `docker compose pull`, then `docker compose up -d`, or use [the button](#the-update-panel-button). This restarts SPT. Everything in `data` stays. Do it in the folder you already have: in a new folder, Docker starts a second, empty server.
   - **From 1.0**, once: in `compose.yaml`, replace the four lines from `build:` to `image: spt-server-manager:local` with `image: ghcr.io/madmanbeavisx/spt-server-manager:1`. Keep everything else, then do the same as above.
@@ -347,13 +410,13 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 ## Not included
 
-- A dedicated raid host (Fika's headless client). It needs the game itself.
+- Headless clients in Docker or on another computer. For now they need [Windows without Docker](#headless-clients).
 - HTTPS for the page, several admins, updates that start by themselves, and turning a mod off without removing it.
 
 ## Good to know
 
 - Do not mount `user/mods` as a volume of its own. The undo would fail.
-- The manager asks GitHub every 6 hours whether there is a new version. It sends nothing about your server. If SVM is installed, it also gets SVM's English texts from there once. If you installed mods from GitHub, it asks about their releases too.
+- The manager asks GitHub every 6 hours whether there is a new version. It sends nothing about your server. If SVM is installed, it also gets SVM's English texts from there once. If you installed mods from GitHub, it asks about their releases too. Only if you set up the [Discord bot](#discord-bot), it connects to Discord.
 - `data/manager` belongs to user 900 and only that user and root can read it.
 - Use a Linux disk for `data`, and not a folder from Windows (see [On Windows](#on-windows)).
 
@@ -371,7 +434,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 ## Licence
 
-The code in this project is under the [MIT licence](LICENSE.md). It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress) and [YamlDotNet](https://github.com/aaubry/YamlDotNet), which are MIT too, and the page uses [GridStack](https://gridstackjs.com), also MIT.
+The code in this project is under the [MIT licence](LICENSE.md). It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress), [YamlDotNet](https://github.com/aaubry/YamlDotNet), [Discord.Net](https://github.com/discord-net/Discord.Net) and [Newtonsoft.Json](https://www.newtonsoft.com/json), which are MIT too, and the page uses [GridStack](https://gridstackjs.com), also MIT.
 
 SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The image contains the SPT server as its team published it, so that licence applies to the image too. The downloads without Docker contain Microsoft's [.NET](https://github.com/dotnet/dotnet) (MIT) but not SPT: the manager gets that from its team's release page. It downloads Fika from the Forge.
 

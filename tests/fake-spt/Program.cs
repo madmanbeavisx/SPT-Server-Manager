@@ -11,6 +11,8 @@ if (args is ["child"])
 var behaviour = File.Exists("behaviour") ? File.ReadAllText("behaviour") : "";
 File.WriteAllLines("environment.txt", Environment.GetEnvironmentVariables().Cast<DictionaryEntry>().Select(e => $"{e.Key}={e.Value}"));
 
+if (behaviour.Contains("arguments")) File.WriteAllLines("arguments.txt", args);
+
 Console.OutputEncoding = System.Text.Encoding.UTF8; // As SPT does.
 var asked = new ManualResetEventSlim();
 void OnSignal(PosixSignalContext context)

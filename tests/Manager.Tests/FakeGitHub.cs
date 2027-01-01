@@ -17,6 +17,9 @@ internal sealed class FakeGitHub(ManagerPaths paths) : IGitHub
     /// <summary>What a download fails with, while releases still work.</summary>
     public string? DownloadTrouble { get; set; }
 
+    /// <summary>What the releases say about themselves, by tag.</summary>
+    public ConcurrentDictionary<string, string> Notes { get; } = new();
+
     public int Refreshes { get; private set; }
     public int AskedNow { get; private set; }
 
@@ -34,7 +37,8 @@ internal sealed class FakeGitHub(ManagerPaths paths) : IGitHub
     public Task<GitHubRelease> GetReleaseAsync(string owner, string repo, string? tag, CancellationToken ct, bool askNow = false)
     {
         if (askNow) AskedNow++;
-        return Task.FromResult(Find(owner, repo, tag).Release);
+        var release = Find(owner, repo, tag).Release;
+        return Task.FromResult(release with { Notes = Notes.GetValueOrDefault(release.Tag) });
     }
 
     public async Task<string> DownloadAsync(GitHubSource source, CancellationToken ct)

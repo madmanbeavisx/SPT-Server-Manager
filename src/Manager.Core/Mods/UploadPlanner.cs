@@ -21,10 +21,36 @@ public partial class UploadPlanner(ModArchive archives, IModFiles files, IModSto
         "This file is not from the Forge. The manager cannot tell whether it works with this SPT version and Fika, or whether it needs other mods.";
 
     /// <param name="source">Null for an upload.</param>
-    public ChangePlan Plan(string file, string? fileName, GitHubSource? source = null)
+    public ChangePlan Plan(string file, string? fileName, GitHubSource? source = null) =>
+        Plan(file, fileName, source, store.Load(), []).Plan;
+
+    /// <summary>The same, but it may take the place of a mod whose removal waits in the queue. It then has to go there too.</summary>
+    /// <param name="queuedRemovals">The IDs of those mods.</param>
+    public ChangePlan Plan(string file, string? fileName, GitHubSource? source, IReadOnlyList<int> queuedRemovals)
+    {
+        var installed = store.Load();
+        try
+        {
+            return Plan(file, fileName, source, installed, []).Plan;
+        }
+        catch (ModRefusedException) when (installed.Any(m => queuedRemovals.Contains(m.ModId)))
+        {
+            var removed = installed.Where(m => queuedRemovals.Contains(m.ModId)).ToList();
+            var plan = Plan(file, fileName, source, installed.Except(removed).ToList(), removed).Plan;
+            return plan with
+            {
+                QueueOnly = true,
+                Warnings = ["It takes the place of a mod whose removal is in the queue, so it has to go there too.", .. plan.Warnings],
+            };
+        }
+    }
+
+    /// <summary>The same for mods that other changes come before. Result is the mod as it will be then.</summary>
+    /// <param name="removed">Mods that are removed first. They are not in <paramref name="installed"/>.</param>
+    internal (ChangePlan Plan, InstalledMod Result) Plan(
+        string file, string? fileName, GitHubSource? source, IReadOnlyList<InstalledMod> installed, IReadOnlyList<InstalledMod> removed)
     {
         var layout = archives.Inspect(file);
-        var installed = store.Load();
         var places = PlacesOf(layout.Server.Values, layout.Client.Values);
 
         var before = installed.Where(m => UploadedMods.Contains(m.ModId) && SharesPlace(m, places)).ToList();
@@ -32,8 +58,8 @@ public partial class UploadPlanner(ModArchive archives, IModFiles files, IModSto
             throw new ModRefusedException(
                 $"This archive has files of {string.Join(" and ", before.Select(m => m.Name))}. Remove all but one of them first.");
         var previous = before.SingleOrDefault();
-        var id = previous?.ModId ?? UploadedMods.NextId(installed);
-        files.RefuseTaken(id, layout, installed);
+        var id = previous?.ModId ?? UploadedMods.NextId([.. installed, .. removed]);
+        files.RefuseTaken(id, layout, installed, removed);
 
         var name = NameOf(fileName);
         var version = source?.Version ?? time.GetUtcNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -46,7 +72,10 @@ public partial class UploadPlanner(ModArchive archives, IModFiles files, IModSto
         var change = new ModChange(
             previous is null ? ChangeKind.Install : ChangeKind.Update, id, "", name,
             new ForgeVersion(0, version, "", null, "unknown"), [], new UploadedArchive(file, places), source);
-        return new ChangePlan(Guid.NewGuid(), [change], warnings);
+        var result = new InstalledMod(id, "", name, version, 0, false, [], Files(layout.Server.Values), Files(layout.Client.Values), source);
+        return (new ChangePlan(Guid.NewGuid(), [change], warnings), result);
+
+        static List<InstalledFile> Files(IEnumerable<string> paths) => paths.Select(path => new InstalledFile(path, "")).ToList();
     }
 
     /// <summary>Refuses an update that has no folder in common with the mod, because it holds another one.</summary>

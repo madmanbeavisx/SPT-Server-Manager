@@ -206,6 +206,17 @@ async function run() {
   const after = await waitUntil('running', 300 * seconds);
   check('a mod from the Forge is installed', !after.lastError && await access(join(user, 'mods', someMod.folder)).then(() => true, () => false), after.lastError);
 
+  check('the Discord bot is off until it is set up', (await api('GET', '/api/discord')).state === 'off');
+  const since = (await api('GET', '/api/status')).runningSince;
+  const counting = await api('POST', '/api/restarts/begin', { minutes: 1 });
+  check('a restart counts down', counting.next?.counting === true, JSON.stringify(counting));
+  await sleep(40 * seconds);
+  check('SPT still runs before it', (await api('GET', '/api/status')).runningSince === since);
+  check('SPT restarts after it', await waitFor('SPT restarts', 180 * seconds, async () => {
+    const now = await api('GET', '/api/status');
+    return !now.busy && now.state === 'running' && now.runningSince !== since;
+  }) && (await api('GET', '/api/restarts')).next === null);
+
   const cfg = 'BepInEx/config/com.smoke.cfg';
   const looked = await (await fetch(`http://127.0.0.1:${web}/api/client-settings/upload?name=com.smoke.cfg`, {
     method: 'POST', body: '[General]\nShared = 1\n', headers: { cookie, 'X-Manager': '1', 'Content-Type': 'application/octet-stream' },

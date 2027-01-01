@@ -57,7 +57,7 @@ public sealed partial class ApiTests
 
         var status = await app.StatusAsync();
 
-        Assert.Equal(["state", "runningSince", "sptVersion", "fikaVersion", "busy", "step", "lastError", "panelPassword", "packCode", "modsRejected", "rejectionReason", "managerVersion", "sptUpdate"], Names(status));
+        Assert.Equal(["state", "runningSince", "sptVersion", "fikaVersion", "busy", "step", "lastError", "panelPassword", "packCode", "modsRejected", "rejectionReason", "managerVersion", "sptUpdate", "queueRevision", "raid"], Names(status));
         Assert.Equal(("running", "5.0.0", "3.0.0"), (Text(status, "state"), Text(status, "sptVersion"), Text(status, "fikaVersion")));
         Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), status.GetProperty("runningSince").GetDateTimeOffset());
         Assert.Equal((null, null), (Text(status, "step"), Text(status, "lastError")));
@@ -424,7 +424,7 @@ public sealed partial class ApiTests
     [Fact]
     public async Task Checking_and_beginning_are_one_step()
     {
-        var gate = new OperationGate(App().WithFika().Services.GetRequiredService<IHostApplicationLifetime>());
+        var gate = new OperationGate(App().WithFika().Services.GetRequiredService<IHostApplicationLifetime>(), new FakeTime());
         var release = new TaskCompletionSource();
         Exception? refusal = null;
         var second = new Thread(() => refusal = Record.Exception(() => { _ = gate.Begin(Operation.Button(), () => { }, _ => release.Task); }));
@@ -454,9 +454,9 @@ public sealed partial class ApiTests
         app.Forge.Mod(2, "Two", "1.0.0", "unknown", "BepInEx/plugins/two.dll", "user/mods/two/two.dll");
 
         var plan = (await app.PostAsync("plan", new { kind = "install", modIds = new[] { 2 } })).Json;
-        Assert.Equal(["id", "changes", "warnings"], Names(plan));
+        Assert.Equal(["id", "changes", "warnings", "repairs", "queueOnly", "queued"], Names(plan));
         var change = Assert.Single(Items(plan, "changes"));
-        Assert.Equal(["kind", "name", "version", "adds"], Names(change));
+        Assert.Equal(["kind", "name", "version", "adds", "neededBy"], Names(change));
         Assert.Equal(("install", "Two", "1.0.0"), (Text(change, "kind"), Text(change, "name"), Text(change, "version")));
         Assert.Contains("Fika", Assert.Single(Items(plan, "warnings")).GetString());
 
@@ -616,7 +616,7 @@ public sealed partial class ApiTests
         Assert.Equal(["mods", "byHand", "updatesError", "updatesChecked"], Names(answer));
         var mods = Items(answer, "mods");
         Assert.All(mods, m => Assert.Equal(
-            ["ids", "name", "version", "url", "server", "client", "builtIn", "update", "unsupported", "note", "uploaded", "untested"], Names(m)));
+            ["ids", "name", "version", "url", "server", "client", "builtIn", "update", "unsupported", "note", "uploaded", "untested", "lacks", "fix"], Names(m)));
         Assert.Equal(["Fika", "Good", "Held", "Old"], mods.Select(m => Text(m, "name")));
         Assert.Equal([FikaServer, FikaClient], Items(mods[0], "ids").Select(i => i.GetInt32()));
         Assert.Equal([true, false, false, false], mods.Select(m => m.GetProperty("builtIn").GetBoolean()));

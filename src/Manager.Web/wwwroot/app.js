@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const stateNames = { stopped: 'Stopped', starting: 'Starting', running: 'Running', stopping: 'Stopping', failed: 'Not running properly. See the log.' };
 const largestUpload = 1024 ** 3;
 const unreachable = "The manager can't be reached.";
-const verbs = { install: 'Install', update: 'Update', remove: 'Remove' };
+const verbs = { install: 'Install', update: 'Update', remove: 'Remove', fix: 'Fix' };
 
 let status = null;
 let mods = [];
@@ -21,6 +21,8 @@ let timer = 0;
 // Only the newest answer of each kind counts.
 let refreshNumber = 0;
 let modsNumber = 0;
+let queueNumber = 0;
+let queueRevision = null; // Of the queue that the page shows.
 let versionsNumber = 0;
 let nextWarnings = []; // About updating the panel.
 let searchNumber = 0;
@@ -110,6 +112,7 @@ function showSignIn() {
   if ($('picker').open) $('picker').close();
   if ($('client-dialog').open) $('client-dialog').close();
   if ($('group-dialog').open) $('group-dialog').close();
+  headless.close();
   $('app').hidden = true;
   $('signin').hidden = false;
   $('password').focus();
@@ -195,6 +198,7 @@ async function loadMods() {
   if (number !== modsNumber) return;
   mods = data.mods;
   showUpdateCheck(data);
+  await loadQueue(); // A change can settle what is in it.
   loadVersions().catch(() => {}); // The hourly check tries again.
   // The list is looked at every few minutes. If nothing changed, it is left alone for whoever is using it.
   const list = JSON.stringify([data.mods, data.byHand]);
@@ -204,14 +208,51 @@ async function loadMods() {
     ...mods.map(mod => row(
       mod,
       [mod.uploaded ? `uploaded ${mod.version}` : mod.version, parts(mod), mod.builtIn && 'built in', mod.update && `${mod.update} is available${mod.untested ? ', but not tested with this SPT yet' : ''}`],
-      mod.unsupported ? 'Not for this SPT version' : mod.note,
+      [mod.unsupported && 'Not for this SPT version', mod.note, mod.lacks].filter(Boolean).join(' · '),
       [
+        mod.fix && button('Fix', `Get what ${mod.name} needs`, () => plan('fix', [mod.fix])),
         mod.update && button('Update', `Update ${mod.name}`, () => plan('update', mod.ids)),
         !mod.builtIn && button('Remove', `Remove ${mod.name}`, () => plan('remove', mod.ids)),
       ].filter(Boolean))),
     ...data.byHand.map(name => row({ name }, ['added by hand'], '', [])));
   $('update-all').hidden = mods.filter(forAll).length < 2;
   if (status) showStatus();
+}
+
+// Another page can change the queue too, so the status says when to load it again.
+async function loadQueue() {
+  const number = ++queueNumber;
+  const queue = await api('queue');
+  if (number !== queueNumber) return;
+  queueRevision = queue.revision;
+  setText('queue-trouble', queue.trouble ?? '');
+  $('queue-trouble').hidden = !queue.trouble;
+  $('queue').hidden = !queue.entries.length;
+  setText('queue-title', `Queue (${queue.entries.length})`);
+  $('queue-list').replaceChildren(...queue.entries.map(entry => {
+    const version = [entry.from, entry.version].filter(Boolean).join(' → ');
+    const what = entry.kind === 'fix' ? `Get what ${entry.name} needs` : `${verbs[entry.kind]} ${entry.name}`;
+    const item = row(
+      { name: what }, [version, entry.uploaded && 'uploaded'],
+      entry.gone ? 'Its file is gone. Remove it from the queue and add it again.' : '',
+      [button('Remove', `Take ${entry.name} out of the queue`, () => changeQueue('queue/remove', { id: entry.id }))]);
+    item.querySelector('.about').append(...entry.extras.map(extra =>
+      el('p', `+ ${extra.name} ${extra.version}${neededBy(extra)}`, 'muted')));
+    return item;
+  }));
+  if (status) showStatus();
+}
+
+const neededBy = mod => (mod.neededBy?.length ? `, needed by ${mod.neededBy.join(' and ')}` : '');
+
+function changeQueue(path, body) {
+  return run(async () => {
+    try {
+      await api(path, body);
+    } finally {
+      await loadQueue();
+    }
+  });
 }
 
 function showUpdateCheck({ updatesError, updatesChecked }) {
@@ -474,8 +515,8 @@ function isReplaced() {
 async function updateSpt() {
   const { version } = status.sptUpdate;
   if (!mayDiscard()) return;
-  if (!confirm([`Update SPT to ${version}? It is downloaded first (about 0.7 GB) while SPT keeps running. Then SPT stops, which ends any raid that is running, and this page is away for a short time.`,
-    `If SPT ${version} does not run with your mods, the old one comes back.`, `All players need SPT ${version} afterwards.`, ...nextWarnings].join('\n\n'))) return;
+  if (!confirm([status.raid, `Update SPT to ${version}? It is downloaded first (about 0.7 GB) while SPT keeps running. Then SPT stops, which ends any raid that is running, and this page is away for a short time.`,
+    `If SPT ${version} does not run with your mods, the old one comes back.`, `All players need SPT ${version} afterwards.`, ...nextWarnings].filter(Boolean).join('\n\n'))) return;
   await begin('spt/update', {});
 }
 
@@ -496,7 +537,7 @@ async function loadNews() {
 
 async function updatePanel() {
   if (!mayDiscard()) return;
-  if (!confirm(['Update the panel now? SPT restarts, which ends any raid that is running. This page reloads when it is done.', ...nextWarnings].join('\n\n'))) return;
+  if (!confirm([status?.raid, 'Update the panel now? SPT restarts, which ends any raid that is running. This page reloads when it is done.', ...nextWarnings].filter(Boolean).join('\n\n'))) return;
   setText('news-error', '');
   await begin('panel/update', {});
 }
@@ -839,15 +880,17 @@ function confirmPlan(ask) {
     const { kind } = answer.changes.at(-1); // What was asked for comes after what it needs.
     $('confirm').dataset.plan = answer.id;
     const single = answer.changes.length === 1;
-    $('confirm-title').textContent = single ? `${verbs[kind]} ${answer.changes[0].name}?` : `${verbs[kind]} these mods?`;
+    $('confirm-title').textContent = answer.queued ? 'Apply the queue?' : answer.repairs ? `Get what ${answer.repairs} needs?` : single ? `${verbs[kind]} ${answer.changes[0].name}?` : `${verbs[kind]} these mods?`;
     $('confirm-changes').replaceChildren(...answer.changes.map(change =>
       el('li', `${verbs[change.kind]} ${change.name}${change.version ? ' ' + change.version : ''}`
-        + (change.adds ? `, with ${change.adds.join(', ')}` : ''))));
+        + (change.adds ? `, with ${change.adds.join(', ')}` : '') + neededBy(change))));
     $('confirm-warnings').replaceChildren(...answer.warnings.map(text => el('li', text)));
-    $('confirm-note').textContent = kind === 'remove'
-      ? 'This also deletes the mod\'s settings. If it has server files, SPT restarts and a backup is made first.'
+    $('confirm-note').textContent = answer.changes.some(change => change.kind === 'remove')
+      ? 'Removing a mod also deletes its settings. If server mods change, SPT restarts once and a backup is made first.'
       : 'If server mods change, SPT restarts and a backup is made first. Players need the new pack if client mods change.';
-    $('confirm-yes').textContent = verbs[kind];
+    $('confirm-yes').textContent = answer.queued ? 'Apply all' : verbs[kind];
+    $('confirm-yes').hidden = answer.queueOnly;
+    $('confirm-queue').hidden = answer.queued;
     $('confirm').showModal();
   });
 }
@@ -872,9 +915,13 @@ async function refresh() {
       loadNews().catch(() => {});
     }
     if (!status.busy && modsOld) trouble = await reloadMods();
+    else if (!status.busy && status.queueRevision !== queueRevision) await loadQueue();
     else if (!status.busy && status.state !== fileState) await loadFiles();
     if (!isNewest()) return;
     await showLog();
+    if (layout.current() === 'headless') await headless.load();
+    if (layout.current() === 'server') await restarts.load();
+    if (layout.current() === 'discord') await discord.load();
   } catch (error) {
     trouble = error.message;
     wasAway = true;
@@ -936,6 +983,7 @@ $('signin-form').addEventListener('submit', async event => {
 
 for (const action of ['start', 'stop', 'restart']) {
   $(action).addEventListener('click', () => run(async () => {
+    if (action !== 'start' && status?.raid && !confirm(`${status.raid}\n\n${action === 'stop' ? 'Stop' : 'Restart'} SPT anyway?`)) return;
     $(action).disabled = true;
     try {
       await api('server/' + action, {});
@@ -1037,6 +1085,20 @@ $('confirm-yes').addEventListener('click', () => {
     if (planId === gitHubPlan) $('github-link').value = '';
   });
 });
+$('confirm-queue').addEventListener('click', () => {
+  $('confirm').close();
+  const planId = $('confirm').dataset.plan;
+  run(async () => {
+    try {
+      await api('queue/add', { planId });
+      if (planId === gitHubPlan) $('github-link').value = '';
+    } finally {
+      await loadQueue();
+    }
+  });
+});
+$('queue-apply').addEventListener('click', () => confirmPlan(() => api('queue/plan', {})));
+$('queue-clear').addEventListener('click', () => { if (confirm('Take everything out of the queue? Uploaded files in it are deleted.')) changeQueue('queue/clear', {}); });
 $('message-close').addEventListener('click', () => showNotice('message', ''));
 $('last-error-close').addEventListener('click', () => {
   dismissed = status?.lastError;
@@ -1064,10 +1126,16 @@ document.addEventListener('tabchange', () => {
   if ($('app').hidden) return;
   if (layout.current() === 'stats') pollUsage();
   if (layout.current() === 'server') showLog().catch(() => {}); // The next poll tries again.
+  if (layout.current() === 'headless') headless.load().catch(() => {});
+  if (layout.current() === 'server') restarts.load().catch(() => {});
+  if (layout.current() === 'discord') discord.load().catch(() => {});
 });
 
 svm.listen();
 clientMods.listen();
+headless.listen();
+restarts.listen();
+discord.listen();
 layout.start();
 showApp();
 pollUsage();

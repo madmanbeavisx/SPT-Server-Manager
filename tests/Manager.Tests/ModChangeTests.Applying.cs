@@ -834,7 +834,7 @@ public sealed partial class ModChangeTests
             return true;
         });
 
-        public void RefuseTaken(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed) => real.RefuseTaken(modId, layout, installed);
+        public void RefuseTaken(int modId, ModLayout layout, IReadOnlyList<InstalledMod> installed, IReadOnlyList<InstalledMod> removed) => real.RefuseTaken(modId, layout, installed, removed);
 
         public IReadOnlyList<string> AddedByHand(IReadOnlyList<InstalledMod> installed) => real.AddedByHand(installed);
 

@@ -16,6 +16,13 @@ public record ManagerPaths(string SptDir, string DataDir)
     /// <summary>Uploaded archives that wait to be installed.</summary>
     public string Uploads => Path.Combine(DataDir, "uploads");
 
+    /// <summary>Uploaded archives that belong to the queue, and the queue itself.</summary>
+    public string Queue => Path.Combine(DataDir, "queue");
+    public string QueueJson => Path.Combine(DataDir, "queue.json");
+
+    /// <summary>The headless clients of the panel.</summary>
+    public string HeadlessJson => Path.Combine(DataDir, "headless.json");
+
     /// <summary>Where archives are unpacked before their files are put in place.</summary>
     public string Staging => Path.Combine(DataDir, "staging");
 
