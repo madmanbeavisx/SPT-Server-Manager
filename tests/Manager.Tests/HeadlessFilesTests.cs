@@ -138,7 +138,7 @@ public sealed class HeadlessFilesTests : IDisposable
         Assert.False(File.Exists(Path.Combine(copy.Data, "Resources", "r.dat")));
     }
 
-    [Fact]
+    [WindowsFact]
     public async Task A_folder_that_is_gone_from_the_copy_does_not_keep_clients_from_being_made()
     {
         var copy = await MadeAsync();
