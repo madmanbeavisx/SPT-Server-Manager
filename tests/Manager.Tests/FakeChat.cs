@@ -30,6 +30,7 @@ internal sealed class FakeChat : IChatPlatform
     public ConcurrentDictionary<ulong, (ulong Channel, ChatMessage Message)> Messages { get; } = new();
     public List<ulong> Pinned { get; } = [];
     public int Edits { get; private set; }
+    public List<(ulong Channel, IReadOnlyList<ulong> Users, ChatMessage Message)> Pings { get; } = [];
 
     public Task ConnectAsync(string token, IChatHandler handler, CancellationToken ct)
     {
@@ -70,6 +71,8 @@ internal sealed class FakeChat : IChatPlatform
         Edits++;
     });
 
+    public Task PingAsync(ulong channel, IReadOnlyList<ulong> users, ChatMessage message, CancellationToken ct) => Do(() => Pings.Add((channel, users, message)));
+
     public Task PinAsync(ulong channel, ulong id, CancellationToken ct) => Do(() => Pinned.Add(id));
 
     public List<string> TitlesIn(ulong channel) => Messages.OrderBy(m => m.Key).Where(m => m.Value.Channel == channel).Select(m => m.Value.Message.Title).ToList();
@@ -88,8 +91,8 @@ internal sealed class FakeChat : IChatPlatform
         }
     }
 
-    public Task<ChatReply> AskAsync(string command, string? text = null, int number = 0, ulong[]? roles = null, ulong user = 1, ulong server = Server) =>
-        _handler!.RunAsync(server, command, new BotRequest(new ChatUser(user, "Al*ex", roles ?? []), text, number), default);
+    public Task<ChatReply> AskAsync(string command, string? text = null, int number = 0, ulong[]? roles = null, ulong user = 1, ulong server = Server, ulong channel = News) =>
+        _handler!.RunAsync(server, command, new BotRequest(new ChatUser(user, "Al*ex", roles ?? []), text, number, channel), default);
 
     public Task<ChatReply> PressAsync(string button, ulong[]? roles = null, ulong user = 1) =>
         _handler!.PressAsync(Server, button, new BotRequest(new ChatUser(user, "Al*ex", roles ?? [])), default);

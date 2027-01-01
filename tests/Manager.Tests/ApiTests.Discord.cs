@@ -374,7 +374,7 @@ public sealed partial class ApiTests
     {
         var app = await BotAppAsync();
         var built = DiscordPlatform.Build(app.Chat.Registered[0]).Cast<SlashCommandProperties>().ToDictionary(command => command.Name.Value);
-        Assert.Equal(["changelog", "headless", "join", "mods", "players", "queue", "raids", "restart-cancel", "restart-in", "say", "server", "status", "updates"], built.Keys.Order());
+        Assert.Equal(["changelog", "headless", "join", "leaderboard", "mods", "notify", "players", "queue", "raids", "restart-cancel", "restart-in", "say", "server", "status", "updates"], built.Keys.Order());
         Assert.Equal(["start", "stop", "restart"], built["server"].Options.Value.Select(option => option.Name));
         Assert.Equal((1d, 240d), built["restart-in"].Options.Value.Single() is var minutes ? (minutes.MinValue, minutes.MaxValue) : default);
     }

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using System.Text.RegularExpressions;
-using Manager.Core.Mods;
+using Manager.Core.Players;
 
 namespace Manager.Core.NarcoNet;
 
@@ -18,33 +17,25 @@ public interface IPlayerNames
 /// Reads the names from SPT's profiles. Those are large and change often, so each is only read up to the name, and
 /// again once it has changed. A profile that cannot be read is left out.
 /// </summary>
-public sealed partial class PlayerNames(ManagerPaths paths) : IPlayerNames
+public sealed class PlayerNames(ManagerPaths paths) : IPlayerNames
 {
     private readonly ConcurrentDictionary<string, (DateTime Written, string? Name)> _known = new();
 
-    public IReadOnlyList<KnownPlayer> All()
-    {
-        if (LinkSafeFiles.IsLink(paths.Profiles) || !Directory.Exists(paths.Profiles)) return [];
-        return Directory.GetFiles(paths.Profiles)
-            .Where(file => ProfileFile().IsMatch(Path.GetFileName(file)))
-            .Select(file => (Id: Path.GetFileNameWithoutExtension(file).ToLowerInvariant(), Name: NameIn(file)))
-            .Where(player => player.Name is not null)
-            .Select(player => new KnownPlayer(player.Id, player.Name!))
-            .OrderBy(player => player.Name, StringComparer.OrdinalIgnoreCase).ThenBy(player => player.Id, StringComparer.Ordinal)
-            .ToList();
-    }
-
-    [GeneratedRegex(@"^[0-9a-fA-F]{24}\.json\z")]
-    private static partial Regex ProfileFile();
+    public IReadOnlyList<KnownPlayer> All() => ProfileFiles.In(paths)
+        .Select(profile => (profile.Id, Name: NameIn(profile.File)))
+        .Where(player => player.Name is not null)
+        .Select(player => new KnownPlayer(player.Id, player.Name!))
+        .OrderBy(player => player.Name, StringComparer.OrdinalIgnoreCase).ThenBy(player => player.Id, StringComparer.Ordinal)
+        .ToList();
 
     private string? NameIn(string file)
     {
-        if (LinkSafeFiles.IsLink(file) || LinkSafeFiles.IsSpecial(file)) return null;
         try
         {
             var written = File.GetLastWriteTimeUtc(file);
             if (_known.TryGetValue(file, out var known) && known.Written == written) return known.Name;
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = ProfileFiles.Open(file);
+            if (stream is null) return null;
             var name = ReadName(stream);
             _known[file] = (written, name);
             return name;

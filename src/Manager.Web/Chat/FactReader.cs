@@ -17,7 +17,8 @@ internal sealed class FactReader(
             watch.Game?.Players, watch.Raids, Headless(), restarts.Next);
     }
 
-    private (int Free, int Busy)? Headless()
+    /// <summary>How many clients wait for a raid and how many have one, or null if there are none.</summary>
+    public (int Free, int Busy)? Headless()
     {
         try
         {

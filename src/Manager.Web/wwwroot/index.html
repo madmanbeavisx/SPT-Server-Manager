@@ -314,7 +314,9 @@
           <fieldset id="discord-control"><legend>Roles that may control the server</legend></fieldset>
           <p class="muted">They can use /server, /restart-in, /restart-cancel, /headless and /say. With no role chosen, nobody can, not even the owner.</p>
           <fieldset id="discord-players"><legend>Roles of players</legend></fieldset>
-          <p class="muted">They can use /join, which shows the server's address and the link to the player pack, only to the person who asks. Everyone can use /status, /players, /raids, /mods, /updates, /changelog and /queue.</p>
+          <p class="muted">They can use /join, which shows the server's address and the link to the player pack, only to the person who asks. Everyone can use /status, /players, /raids, /mods, /updates, /changelog, /queue, /leaderboard and /notify.</p>
+          <fieldset id="discord-hidden" aria-describedby="discord-hidden-hint"><legend>Players to leave out of /leaderboard</legend></fieldset>
+          <p id="discord-hidden-hint" class="muted">The leaderboard shows the level, raids, survival rate and kills of everyone else.</p>
           <label for="discord-address">This panel's address for players</label>
           <input id="discord-address" type="url" autocomplete="off" spellcheck="false" placeholder="http://203.0.113.5:8080" aria-describedby="discord-address-hint">
           <p id="discord-address-hint" class="muted">For the link to the player pack in /join. Leave it empty for no link.</p>

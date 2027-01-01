@@ -10,6 +10,7 @@ using Manager.Core.Host;
 using Manager.Core.Install;
 using Manager.Core.Mods;
 using Manager.Core.NarcoNet;
+using Manager.Core.Players;
 using Manager.Core.Packs;
 using Manager.Core.Restarts;
 using Manager.Core.Server;
@@ -105,10 +106,13 @@ internal static class Services
         services.AddSingleton<EventTexts>();
         services.AddSingleton<FactReader>();
         services.AddSingleton<RaidQuestion>();
+        services.AddSingleton<WaitList>();
+        services.AddSingleton<Readiness>();
+        services.AddSingleton<PingService>();
         foreach (var command in new[]
                  {
                      typeof(StatusCommand), typeof(PlayersCommand), typeof(RaidsCommand), typeof(ModsCommand), typeof(UpdatesCommand),
-                     typeof(ChangelogCommand), typeof(QueueCommand), typeof(JoinCommand), typeof(ServerStartCommand), typeof(ServerStopCommand),
+                     typeof(ChangelogCommand), typeof(QueueCommand), typeof(LeaderboardCommand), typeof(NotifyCommand), typeof(JoinCommand), typeof(ServerStartCommand), typeof(ServerStopCommand),
                      typeof(ServerRestartCommand), typeof(RestartInCommand), typeof(RestartCancelCommand), typeof(HeadlessStartCommand),
                      typeof(HeadlessStopCommand), typeof(HeadlessRestartCommand), typeof(SayCommand),
                  })
@@ -156,6 +160,7 @@ internal static class Services
         services.AddSingleton<IGroupOnlyFiles>(s => s.GetRequiredService<SyncConfigFile>());
         services.AddSingleton<NarcoNetSettingsFile>();
         services.AddSingleton<IPlayerNames, PlayerNames>();
+        services.AddSingleton<IPlayerRecords, PlayerRecords>();
         services.AddSingleton(s => new ServerSettingsFiles(
             s.GetRequiredService<ClientSettingsStore>(), s.GetRequiredService<ManagerPaths>(),
             Settings(s).Standalone?.Root ?? Path.Combine(AppContext.BaseDirectory, "server-settings"), s.GetRequiredService<NarcoNetSettingsFile>()));

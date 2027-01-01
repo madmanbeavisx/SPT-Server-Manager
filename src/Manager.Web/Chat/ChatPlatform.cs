@@ -16,7 +16,8 @@ internal sealed record ChatUser(ulong Id, string Name, IReadOnlyCollection<ulong
 
 /// <param name="Text">What was typed after the command, if it takes a text.</param>
 /// <param name="Number">The same for a command that takes a number.</param>
-internal sealed record BotRequest(ChatUser User, string? Text = null, int Number = 0);
+/// <param name="Channel">Where it was asked.</param>
+internal sealed record BotRequest(ChatUser User, string? Text = null, int Number = 0, ulong Channel = 0);
 
 /// <param name="Button">What a press of the button is known by, or null without a button.</param>
 internal sealed record ChatReply(ChatMessage Message, string? Button = null, string? ButtonText = null);
@@ -62,6 +63,10 @@ internal interface IChatPlatform
     Task RegisterAsync(ulong server, IReadOnlyList<CommandInfo> commands, CancellationToken ct);
     Task RenameAsync(ulong channel, string name, CancellationToken ct);
     Task<ulong> PostAsync(ulong channel, ChatMessage message, CancellationToken ct);
+
+    /// <summary>Posts a message that notifies these people. No other message does.</summary>
+    Task PingAsync(ulong channel, IReadOnlyList<ulong> users, ChatMessage message, CancellationToken ct);
+
     Task EditAsync(ulong channel, ulong id, ChatMessage message, CancellationToken ct);
     Task PinAsync(ulong channel, ulong id, CancellationToken ct);
 }

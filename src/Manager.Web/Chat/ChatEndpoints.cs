@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.Json;
 using Manager.Core.Chat;
+using Manager.Core.NarcoNet;
+using Manager.Core.Players;
 
 namespace Manager.Web.Chat;
 
@@ -20,30 +22,30 @@ internal static class ChatEndpoints
 
     // IDs are texts, as they are too large for numbers in a browser.
     private sealed record SaveRequest(
-        string? Server, string? StatusChannel, string? NewsChannel, string[]? PlayerRoles, string[]? ControlRoles, string[]? Muted, string? Address);
+        string? Server, string? StatusChannel, string? NewsChannel, string[]? PlayerRoles, string[]? ControlRoles, string[]? Muted, string? Address, string[]? Hidden);
 
     public static void MapChat(this IEndpointRouteBuilder api)
     {
         var group = api.MapGroup("/discord");
-        group.MapGet("", (BotStore store, IChatPlatform platform, BotService bot) => Page(store, platform, bot));
-        group.MapPost("/token", async (TokenRequest request, BotStore store, IChatPlatform platform, BotService bot) =>
+        group.MapGet("", (BotStore store, IChatPlatform platform, BotService bot, IPlayerNames names) => Page(store, platform, bot, names));
+        group.MapPost("/token", async (TokenRequest request, BotStore store, IChatPlatform platform, BotService bot, IPlayerNames names) =>
         {
             var token = request.Token?.Trim() ?? "";
             if (token.Length is < 50 or > 200 || token.Count(c => c == '.') != 2 || token.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')))
                 throw new RefusedException(StatusCodes.Status400BadRequest, "This is not a bot token. Copy it from the Bot page of your application on Discord.");
             await bot.SetTokenAsync(token);
-            return Page(store, platform, bot);
+            return Page(store, platform, bot, names);
         });
-        group.MapPost("/remove", async (BotStore store, IChatPlatform platform, BotService bot) =>
+        group.MapPost("/remove", async (BotStore store, IChatPlatform platform, BotService bot, IPlayerNames names) =>
         {
             await bot.SetTokenAsync(null);
-            return Page(store, platform, bot);
+            return Page(store, platform, bot, names);
         });
-        group.MapPost("/save", (SaveRequest request, BotStore store, IChatPlatform platform, BotService bot) =>
+        group.MapPost("/save", (SaveRequest request, BotStore store, IChatPlatform platform, BotService bot, IPlayerNames names) =>
         {
-            store.Save(Check(request, platform));
+            store.Save(Check(request, platform) with { Hidden = Hidden(request.Hidden, store.Settings.Hidden, Players(names)) });
             bot.ForgetTroubles();
-            return Page(store, platform, bot);
+            return Page(store, platform, bot, names);
         });
     }
 
@@ -63,6 +65,19 @@ internal static class ChatEndpoints
             .Select(id => server.Roles.Any(role => role.Id == id) ? id!.Value : throw new RefusedException(StatusCodes.Status400BadRequest, "Choose roles of this Discord server.")).ToList();
     }
 
+    private static IReadOnlyList<KnownPlayer> Players(IPlayerNames names) =>
+        names.All().Where(player => !player.Name.StartsWith(ProfileFiles.HeadlessPrefix, StringComparison.Ordinal)).ToList();
+
+    // Someone hidden who is not in the list just now stays hidden, so that nobody shows up by accident.
+    private static IReadOnlyList<string> Hidden(string[]? wanted, IReadOnlyList<string> before, IReadOnlyList<KnownPlayer> players)
+    {
+        if (wanted is null) return before;
+        var away = before.Where(id => players.All(player => player.Id != id)).ToList();
+        if (wanted.Any(id => !away.Contains(id) && players.All(player => player.Id != id)))
+            throw new RefusedException(StatusCodes.Status400BadRequest, "Choose players of this server.");
+        return wanted.Union(away).ToList();
+    }
+
     private static string? Address(string? address)
     {
         address = address?.Trim().TrimEnd('/');
@@ -75,7 +90,7 @@ internal static class ChatEndpoints
     private static ulong? IdOf(string? text) => ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
     private static RefusedException Wrong() => new(StatusCodes.Status400BadRequest, "The request could not be read.");
 
-    private static object Page(BotStore store, IChatPlatform platform, BotService bot)
+    private static object Page(BotStore store, IChatPlatform platform, BotService bot, IPlayerNames names)
     {
         var settings = store.Settings;
         var servers = platform.Servers;
@@ -93,6 +108,7 @@ internal static class ChatEndpoints
                 channels = server.Channels.Select(channel => new { id = Text(channel.Id), name = channel.Name }),
                 roles = server.Roles.Select(role => new { id = Text(role.Id), name = role.Name }),
             }),
+            players = Players(names),
             settings = new
             {
                 server = Text(settings.Server),
@@ -102,6 +118,7 @@ internal static class ChatEndpoints
                 controlRoles = settings.ControlRoles.Select(role => Text(role)),
                 muted = settings.Muted.Select(kind => JsonNamingPolicy.CamelCase.ConvertName(kind.ToString())),
                 address = settings.Address,
+                hidden = settings.Hidden,
             },
         };
     }

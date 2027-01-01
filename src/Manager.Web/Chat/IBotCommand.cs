@@ -4,14 +4,19 @@ namespace Manager.Web.Chat;
 
 internal enum CommandAccess { Everyone, Players, Control }
 
+/// <param name="Text">What people see. The value is what the command gets.</param>
+internal sealed record CommandChoice(string Value, string Text);
+
 /// <param name="Least">Set for a whole number.</param>
-internal sealed record CommandOption(string Name, string Description, int? Least = null, int? Most = null);
+/// <param name="Choices">Set if nothing else can be written.</param>
+internal sealed record CommandOption(string Name, string Description, int? Least = null, int? Most = null, IReadOnlyList<CommandChoice>? Choices = null);
 
 /// <param name="Name">What is typed after the slash, such as "server stop".</param>
-internal sealed record CommandInfo(string Name, string Description, CommandAccess Access = CommandAccess.Everyone, CommandOption? Option = null)
+/// <param name="Personal">Whether the answer matters only to the person who asks. It always does where not everyone may ask.</param>
+internal sealed record CommandInfo(string Name, string Description, CommandAccess Access = CommandAccess.Everyone, CommandOption? Option = null, bool Personal = false)
 {
     /// <summary>Whether only the person who asks sees the answer.</summary>
-    public bool IsPrivate => Access != CommandAccess.Everyone;
+    public bool IsPrivate => Personal || Access != CommandAccess.Everyone;
 }
 
 /// <param name="OnYes">Done only after the person has pressed a button. The request then has the roles of that moment.</param>

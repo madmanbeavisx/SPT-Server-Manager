@@ -119,6 +119,10 @@ internal sealed class DiscordPlatform(ILogger<DiscordPlatform> log) : IChatPlatf
         return id;
     }
 
+    public Task PingAsync(ulong channel, IReadOnlyList<ulong> users, ChatMessage message, CancellationToken ct) => AskAsync(ct, options =>
+        Channel(channel).SendMessageAsync(string.Join(' ', users.Select(MentionUtils.MentionUser)), embed: Embed(message),
+            allowedMentions: new AllowedMentions { UserIds = users.ToList() }, options: options));
+
     public Task EditAsync(ulong channel, ulong id, ChatMessage message, CancellationToken ct) => AskAsync(ct, options =>
         Channel(channel).ModifyMessageAsync(id, properties => properties.Embed = Embed(message), options));
 
@@ -156,7 +160,7 @@ internal sealed class DiscordPlatform(ILogger<DiscordPlatform> log) : IChatPlatf
         await command.DeferAsync(ephemeral: handler.Commands.FirstOrDefault(info => info.Name == name)?.IsPrivate ?? true);
         var value = options.FirstOrDefault()?.Value;
         var reply = await handler.RunAsync(command.GuildId ?? 0, name,
-            new BotRequest(Who(command.User), value as string, value is long number ? (int)Math.Clamp(number, int.MinValue, int.MaxValue) : 0), _end.Token);
+            new BotRequest(Who(command.User), value as string, value is long number ? (int)Math.Clamp(number, int.MinValue, int.MaxValue) : 0, command.ChannelId ?? 0), _end.Token);
         await ShowAsync(command, reply);
     }
 
@@ -192,6 +196,7 @@ internal sealed class DiscordPlatform(ILogger<DiscordPlatform> log) : IChatPlatf
             var option = info.Option is not { } wanted ? null : new SlashCommandOptionBuilder().WithName(wanted.Name).WithDescription(wanted.Description).WithRequired(true)
                 .WithType(wanted.Least is null ? ApplicationCommandOptionType.String : ApplicationCommandOptionType.Integer);
             if (info.Option is { Least: { } least, Most: { } most }) option!.WithMinValue(least).WithMaxValue(most);
+            foreach (var choice in info.Option?.Choices ?? []) option!.AddChoice(choice.Text, choice.Value);
             if (info.Name.Split(' ') is [_, var verb])
             {
                 top.WithDescription($"Controls the {(group.Key == "headless" ? "headless clients" : group.Key)}");

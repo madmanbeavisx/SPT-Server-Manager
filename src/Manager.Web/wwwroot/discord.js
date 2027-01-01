@@ -54,12 +54,13 @@ const discord = (() => {
   const server = () => view.servers.find(one => one.id === $('discord-server').value) ?? view.servers[0];
 
   function fill(settings) {
-    const made = JSON.stringify([view.servers, settings]);
+    const made = JSON.stringify([view.servers, view.players, settings]);
     if (made === drawn || !view.servers.length) return; // Left alone for whoever is using it.
     drawn = made;
     options('discord-server', view.servers, settings.server, null);
     fillServer(settings);
     boxes('discord-kinds', Object.entries(kinds).map(([id, name]) => ({ id, name })), Object.keys(kinds).filter(kind => !settings.muted.includes(kind)));
+    boxes('discord-hidden', view.players, settings.hidden, 'No player has a profile yet.');
     const local = /^(localhost|127(\.\d+){3}|\[::1\])$/.test(location.hostname);
     // Nothing was saved yet, so the address of this page is a good guess.
     $('discord-address').value = settings.address ?? (settings.server || local ? '' : location.origin);
@@ -84,7 +85,7 @@ const discord = (() => {
     $(id).value = all.some(item => item.id === chosen) ? chosen : all[0].id;
   }
 
-  function boxes(id, items, chosen) {
+  function boxes(id, items, chosen, none = 'This Discord server has no roles yet.') {
     $(id).replaceChildren($(id).querySelector('legend'), ...(items.length ? items.map(item => {
       const label = el('label', '', 'tick');
       const box = el('input');
@@ -93,7 +94,7 @@ const discord = (() => {
       box.checked = chosen.includes(item.id);
       label.append(box, el('span', item.name));
       return label;
-    }) : [el('span', 'This Discord server has no roles yet.', 'muted')]));
+    }) : [el('span', none, 'muted')]));
   }
 
   const ticked = (id, wanted = true) => [...$(id).querySelectorAll('input')].filter(box => box.checked === wanted).map(box => box.value);
@@ -103,7 +104,7 @@ const discord = (() => {
     setText('discord-note', '');
     if (await change('save', {
       server: $('discord-server').value, statusChannel: $('discord-status').value, newsChannel: $('discord-news').value,
-      playerRoles: ticked('discord-players'), controlRoles: ticked('discord-control'), muted: ticked('discord-kinds', false), address: $('discord-address').value,
+      playerRoles: ticked('discord-players'), controlRoles: ticked('discord-control'), muted: ticked('discord-kinds', false), address: $('discord-address').value, hidden: ticked('discord-hidden'),
     }, 'discord-form-error')) setText('discord-note', 'Saved.');
   }
 

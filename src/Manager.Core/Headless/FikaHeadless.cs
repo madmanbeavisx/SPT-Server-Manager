@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Manager.Core.Files;
 using Manager.Core.Mods;
+using Manager.Core.Players;
 using Manager.Core.Server;
 
 namespace Manager.Core.Headless;
@@ -33,7 +34,7 @@ public interface IFikaHeadless
 public sealed class FikaHeadless(ManagerPaths paths, int port = SptAddress.Port) : IFikaHeadless, IDisposable
 {
     private const int MostClients = 200;
-    private const string Headless = "headless", UserPrefix = "headless_";
+    private const string Headless = "headless";
 
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -144,7 +145,7 @@ public sealed class FikaHeadless(ManagerPaths paths, int port = SptAddress.Port)
         try
         {
             return ConfigFiles.Read(file, out var json) == FileState.Read
-                && json?["info"]?["username"]?.GetValue<string>().StartsWith(UserPrefix, StringComparison.Ordinal) == true;
+                && json?["info"]?["username"]?.GetValue<string>().StartsWith(ProfileFiles.HeadlessPrefix, StringComparison.Ordinal) == true;
         }
         catch (Exception e) when (FikaApi.IsTrouble(e, default))
         {

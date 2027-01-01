@@ -5,13 +5,14 @@ namespace Manager.Web.News;
 
 /// <summary>Does what has to be done again and again while the manager runs. Trouble with one thing does not stop the others.</summary>
 internal sealed class Clockwork(
-    GameWatch watch, RestartService restarts, BotService bot, UpdateWatch updates, TimeProvider time, ILogger<Clockwork> log) : BackgroundService, IHostedLifecycleService
+    GameWatch watch, RestartService restarts, BotService bot, PingService pings, UpdateWatch updates, TimeProvider time, ILogger<Clockwork> log) : BackgroundService, IHostedLifecycleService
 {
     protected override Task ExecuteAsync(CancellationToken ct) => Task.WhenAll(
         RepeatAsync(TimeSpan.FromSeconds(1), watch.LookAsync, ct),
         RepeatAsync(TimeSpan.FromSeconds(5), restarts.TickAsync, ct),
         RepeatAsync(TimeSpan.FromSeconds(2), bot.UpdateAsync, ct),
         RepeatAsync(TimeSpan.FromSeconds(2), bot.SendNewsAsync, ct),
+        RepeatAsync(TimeSpan.FromSeconds(2), pings.TickAsync, ct),
         RepeatAsync(TimeSpan.FromMinutes(1), updates.LookAsync, ct));
 
     /// <summary>Before SPT is stopped, which may take longer than there is time for afterwards.</summary>

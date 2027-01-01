@@ -11,6 +11,9 @@ internal sealed record BotSettings(
     IReadOnlyList<NewsKind> Muted, string? Address)
 {
     public static readonly BotSettings None = new(null, null, null, [], [], [], null);
+
+    /// <summary>The profiles of players who are not on the leaderboard. Files from before 1.10.0 do not have it.</summary>
+    public IReadOnlyList<string> Hidden { get; init; } = [];
 }
 
 /// <param name="Told">The newest version of each mod that was announced.</param>

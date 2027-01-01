@@ -246,6 +246,8 @@ The bot shows in Discord whether the server is up, and people with the right rol
 | Command | Who can use it |
 |---|---|
 | `/status`, `/players`, `/raids`, `/mods`, `/updates`, `/changelog`, `/queue` | everyone |
+| `/leaderboard`: level, raids, survival rate and kills of the best 20 players | everyone |
+| `/notify`: pings you once when the server is up or a headless client is free | everyone |
 | `/join`: address, versions and the link to the player pack | roles of players |
 | `/server start`, `stop`, `restart` | roles that may control |
 | `/restart-in`, `/restart-cancel` | roles that may control |
@@ -259,6 +261,8 @@ Good to know:
 - Discord lets a channel be renamed about twice in 10 minutes. So it turns red after the server was down for 2 minutes, and may turn green a few minutes late.
 - If the computer itself goes down, nothing can turn the channel red. **Last checked** in the status message then shows an old time.
 - The token is in `discord-token` in the manager's data folder. The page never shows it again, and it is not in logs or backups. If somebody else has it, click **Reset Token** on Discord's page.
+- `/leaderboard` counts what players did as a PMC. The numbers come from SPT's profiles, so a raid counts once SPT has saved it. You can leave players out of it on the **Discord** tab. Headless clients are never in it.
+- `/notify` pings in the channel where you ask, so the bot must be able to write there. A wait ends after 7 days, and survives a restart of the manager. It knows only headless clients made on the **Headless** tab.
 - The bot cannot read messages or the list of members.
 
 ## NarcoNet

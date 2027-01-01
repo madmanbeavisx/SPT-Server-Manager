@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.0
+
+- New: `/leaderboard` in Discord shows the best players with level, raids, survival rate and kills. You can leave players out of it on the **Discord** tab.
+- New: `/notify` in Discord pings you once when the server is up or a headless client is free.
+
 ## 1.9.0
 
 - New: a Discord bot, set up on the new **Discord** tab. It renames a channel to 🟢server-status or 🔴server-status and keeps one message there up to date: players, raids, headless clients and the next restart.

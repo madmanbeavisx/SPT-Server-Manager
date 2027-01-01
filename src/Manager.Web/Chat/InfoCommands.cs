@@ -1,6 +1,7 @@
 using Manager.Core.Chat;
 using Manager.Core.Mods;
 using Manager.Core.Packs;
+using Manager.Core.Players;
 using Manager.Core.Server;
 using Manager.Web.News;
 
@@ -95,6 +96,43 @@ internal sealed class QueueCommand(ModQueue queue) : IBotCommand
         return Task.FromResult(BotAnswer.Of("Queue", entries.Count == 0 ? "No changes are waiting." : TextList.Write(entries.Select(entry =>
             (entry.Repairs ? "Get what it needs: " : entry.Kind switch { ChangeKind.Install => "Install: ", ChangeKind.Update => "Update: ", _ => "Remove: " })
             + ChatText.Plain(entry.Name) + (entry.Version is { } version && entry.Kind != ChangeKind.Remove ? " " + ChatText.Plain(version) : "")), entries.Count)));
+    }
+}
+
+internal sealed class LeaderboardCommand(IPlayerRecords records, BotStore store) : IBotCommand
+{
+    public CommandInfo Info { get; } = new("leaderboard", "Shows the best players on this server");
+
+    public Task<BotAnswer> RunAsync(BotRequest request, CancellationToken ct) =>
+        Task.FromResult(new BotAnswer(Leaderboard.Write(records.All().Where(player => !store.Settings.Hidden.Contains(player.Id)).ToList())));
+}
+
+internal sealed class NotifyCommand(WaitList waits, Readiness readiness, IChatPlatform platform, TimeProvider time) : IBotCommand
+{
+    private static readonly ChatRight[] Needed = [ChatRight.View, ChatRight.Send, ChatRight.Embed];
+
+    public CommandInfo Info { get; } = new("notify", "Pings you once when something is ready", Personal: true, Option: new CommandOption("when", "What you wait for", Choices:
+    [
+        new("server", "The server is up"), new("headless", "A headless client is free"), new("nothing", "Nothing, do not ping me any more"),
+    ]));
+
+    public Task<BotAnswer> RunAsync(BotRequest request, CancellationToken ct) => Task.FromResult(request.Text switch
+    {
+        "server" => Wait(WaitKind.Server, request, "The server is up already", "the server is up"),
+        "headless" => Wait(WaitKind.Headless, request, "A headless client is free already", "a headless client is free"),
+        "nothing" => waits.Take(wait => wait.User == request.User.Id).Count > 0 ? BotAnswer.Done("You will not be pinged") : BotAnswer.Of("You were not waiting for anything"),
+        _ => throw new RefusedException(StatusCodes.Status400BadRequest, "Choose what to wait for."),
+    });
+
+    private BotAnswer Wait(WaitKind kind, BotRequest request, string already, string when)
+    {
+        if (readiness.Of(kind) is not { } ready) throw RefusedException.Conflict("This server has no headless clients.");
+        if (ready) return BotAnswer.Done(already);
+        // Only known text channels, so not threads.
+        if (platform.Servers.SelectMany(server => server.Channels).FirstOrDefault(channel => channel.Id == request.Channel) is not { } here || here.Lacks.Intersect(Needed).Any())
+            throw RefusedException.Conflict("The bot cannot write in this channel. Ask again in one where it can.");
+        waits.Add(new Wait(request.User.Id, request.Channel, kind, time.GetUtcNow()));
+        return BotAnswer.Done("You will be pinged here", $"Once, when {when}, within the next 7 days. To end this, use /notify again and choose Nothing.");
     }
 }
 
