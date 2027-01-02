@@ -3,7 +3,10 @@
 //   dotnet run --project tools/Versions -- find           says what is new, and changes nothing
 //   dotnet run --project tools/Versions -- take           puts the next pair in the files, as a new version
 //   dotnet run --project tools/Versions -- notes 1.4.0    prints what the changelog says about a version
+using Manager.Core;
 using Manager.Core.Forge;
+using Manager.Core.GitHub;
+using Manager.Core.Mods;
 using Manager.Core.Updates;
 
 namespace Versions;
@@ -26,9 +29,13 @@ internal static class Tool // Not "Program", which the tests know as the manager
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SPT-Server-Manager");
-        var forge = new ForgeClient(ForgeClient.CreateHandler(), TimeProvider.System, Path.GetTempPath());
+        // Only asks about Fika, which needs no Forge. Nothing is downloaded.
+        var temp = Path.GetTempPath();
+        var fika = new FikaFromGitHub(
+            new ForgeClient(ForgeClient.CreateHandler(), TimeProvider.System, temp),
+            new GitHubClient(GitHubClient.CreateHandler(), TimeProvider.System, new UploadFolder(new ManagerPaths(temp, temp), Console.Error.WriteLine)), temp);
         var now = repository.Pair;
-        var news = await new PairFinder(new ContainerRegistry(http), new SptReleases(http), forge).FindAsync(now, default);
+        var news = await new PairFinder(new ContainerRegistry(http), new SptReleases(http), fika).FindAsync(now, default);
 
         Console.WriteLine($"Now: SPT {now.Spt} with Fika {now.Fika}.");
         Console.WriteLine(news.Next is { } next ? $"Next: SPT {next.Spt} with Fika {next.Fika}." : "There is no newer pair.");

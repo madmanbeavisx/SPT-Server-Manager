@@ -24,6 +24,7 @@ public sealed class GitHubClient : IGitHub
     private readonly TimeProvider _time;
     private readonly UploadFolder _uploads;
     private readonly ConcurrentDictionary<string, (DateTimeOffset Since, GitHubRelease Release)> _kept = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Since, IReadOnlyList<GitHubRelease> Releases)> _lists = new(StringComparer.Ordinal);
     private long _blockedUntil; // In ticks.
 
     /// <param name="handler">Must not follow redirects from https to http. See <see cref="CreateHandler"/>.</param>
@@ -54,29 +55,54 @@ public sealed class GitHubClient : IGitHub
         }
     }
 
+    public async Task<IReadOnlyList<GitHubRelease>> GetReleasesAsync(string owner, string repo, CancellationToken ct)
+    {
+        var key = KeyOf(owner, repo, null);
+        var known = _lists.TryGetValue(key, out var kept);
+        if (known && _time.GetUtcNow() - kept.Since < Life) return kept.Releases;
+        try
+        {
+            var text = await AskAsync($"{owner}/{repo}/releases?per_page=50", ct)
+                ?? throw new NoReleaseException($"{owner}/{repo} has no releases, or is private.");
+            var releases = Read(text, answer => (IReadOnlyList<GitHubRelease>)answer.EnumerateArray()
+                .Where(r => !r.GetProperty("prerelease").GetBoolean() && !r.GetProperty("draft").GetBoolean()).Select(ToRelease).ToList());
+            _lists[key] = (_time.GetUtcNow(), releases);
+            return releases;
+        }
+        catch (GitHubUnavailableException) when (known)
+        {
+            return kept.Releases;
+        }
+    }
+
     private async Task<GitHubRelease> AskAsync(string owner, string repo, string? tag, CancellationToken ct)
     {
-        ThrowIfBlocked();
-
         var path = tag is null ? "latest" : "tags/" + Uri.EscapeDataString(tag);
-        using var answer = await SendAsync(
-            $"https://api.github.com/repos/{owner}/{repo}/releases/{path}", HttpCompletionOption.ResponseContentRead, ct);
-        if (answer.StatusCode == HttpStatusCode.NotFound)
-            throw tag is null
+        var text = await AskAsync($"{owner}/{repo}/releases/{path}", ct)
+            ?? throw (tag is null
                 ? new NoReleaseException($"{owner}/{repo} has no release to install. It may be private, or only have a pre-release or source code. For a pre-release, paste its own link.")
-                : new ModRefusedException($"{owner}/{repo} has no release {tag}, or is private.");
+                : new ModRefusedException($"{owner}/{repo} has no release {tag}, or is private."));
+
+        var release = Read(text, ToRelease);
+        var entry = (_time.GetUtcNow(), release);
+        _kept[KeyOf(owner, repo, tag)] = entry;
+        _kept[KeyOf(owner, repo, release.Tag)] = entry;
+        return release;
+    }
+
+    /// <summary>Null if GitHub does not have it.</summary>
+    private async Task<string?> AskAsync(string path, CancellationToken ct)
+    {
+        ThrowIfBlocked();
+        using var answer = await SendAsync("https://api.github.com/repos/" + path, HttpCompletionOption.ResponseContentRead, ct);
+        if (answer.StatusCode == HttpStatusCode.NotFound) return null;
         if (answer.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
         {
             Interlocked.Exchange(ref _blockedUntil, AllowedAgain(answer).Ticks);
             ThrowIfBlocked();
         }
         if (!answer.IsSuccessStatusCode) throw new GitHubUnavailableException($"GitHub answered with error {(int)answer.StatusCode}. Try again later.");
-
-        var release = Read(await answer.Content.ReadAsStringAsync(ct));
-        var entry = (_time.GetUtcNow(), release);
-        _kept[KeyOf(owner, repo, tag)] = entry;
-        _kept[KeyOf(owner, repo, release.Tag)] = entry;
-        return release;
+        return await answer.Content.ReadAsStringAsync(ct);
     }
 
     public async Task<string> DownloadAsync(GitHubSource source, CancellationToken ct)
@@ -113,6 +139,7 @@ public sealed class GitHubClient : IGitHub
     {
         var now = _time.GetUtcNow();
         foreach (var old in _kept.Where(e => now - e.Value.Since >= Fresh).ToList()) _kept.TryRemove(old);
+        foreach (var old in _lists.Where(e => now - e.Value.Since >= Fresh).ToList()) _lists.TryRemove(old);
     }
 
     // GitHub does not tell upper from lower case in names, but it does in tags.
@@ -153,28 +180,33 @@ public sealed class GitHubClient : IGitHub
             $"GitHub takes no more questions from this server's address for now. Try again in {(minutes == 1 ? "a minute" : $"{minutes} minutes")}.");
     }
 
-    private static GitHubRelease Read(string json)
+    private static T Read<T>(string json, Func<JsonElement, T> map)
     {
-        const string sha256 = "sha256:";
         try
         {
             using var answer = JsonDocument.Parse(json);
-            var archives = new List<GitHubFile>();
-            foreach (var file in answer.RootElement.GetProperty("assets").EnumerateArray())
-            {
-                var name = file.GetProperty("name").GetString() ?? "";
-                if (!GitHubLink.IsArchive(name)) continue;
-                var digest = file.TryGetProperty("digest", out var value) ? value.GetString() : null;
-                archives.Add(new GitHubFile(name, file.GetProperty("size").GetInt64(),
-                    digest?.StartsWith(sha256, StringComparison.Ordinal) == true ? digest[sha256.Length..] : null));
-            }
-            return new GitHubRelease(answer.RootElement.GetProperty("tag_name").GetString() ?? throw new JsonException(), archives,
-                answer.RootElement.TryGetProperty("published_at", out var day) && day.ValueKind == JsonValueKind.String ? day.GetDateTimeOffset() : null,
-                answer.RootElement.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String ? body.GetString() : null);
+            return map(answer.RootElement);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             throw new GitHubUnavailableException("GitHub sent an answer that can't be read.");
         }
+    }
+
+    private static GitHubRelease ToRelease(JsonElement release)
+    {
+        const string sha256 = "sha256:";
+        var archives = new List<GitHubFile>();
+        foreach (var file in release.GetProperty("assets").EnumerateArray())
+        {
+            var name = file.GetProperty("name").GetString() ?? "";
+            if (!GitHubLink.IsArchive(name)) continue;
+            var digest = file.TryGetProperty("digest", out var value) ? value.GetString() : null;
+            archives.Add(new GitHubFile(name, file.GetProperty("size").GetInt64(),
+                digest?.StartsWith(sha256, StringComparison.Ordinal) == true ? digest[sha256.Length..] : null));
+        }
+        return new GitHubRelease(release.GetProperty("tag_name").GetString() ?? throw new JsonException(), archives,
+            release.TryGetProperty("published_at", out var day) && day.ValueKind == JsonValueKind.String ? day.GetDateTimeOffset() : null,
+            release.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String ? body.GetString() : null);
     }
 }

@@ -38,6 +38,9 @@ public interface IGitHub
     /// <param name="askNow">For a user who waits for it: a kept answer must be new, unless GitHub gives none now.</param>
     Task<GitHubRelease> GetReleaseAsync(string owner, string repo, string? tag, CancellationToken ct, bool askNow = false);
 
+    /// <summary>The last full releases.</summary>
+    Task<IReadOnlyList<GitHubRelease>> GetReleasesAsync(string owner, string repo, CancellationToken ct);
+
     /// <summary>Returns the file, which the caller must delete. Nothing is kept if this fails.</summary>
     Task<string> DownloadAsync(GitHubSource source, CancellationToken ct);
 

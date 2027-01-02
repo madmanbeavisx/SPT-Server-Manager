@@ -18,8 +18,8 @@ public record UpdateReport(
     IReadOnlyDictionary<int, string> Blocked,
     IReadOnlySet<int> Incompatible);
 
-/// <summary>What the author wrote about a release.</summary>
-public record ReleaseNotes(string Version, string Html);
+/// <summary>What the author wrote about a release, as HTML or as Markdown.</summary>
+public record ReleaseNotes(string Version, string Text, bool IsMarkdown = false);
 
 /// <summary>A released version of SPT, with the page that says what is new.</summary>
 public record SptRelease(string Version, string Url);

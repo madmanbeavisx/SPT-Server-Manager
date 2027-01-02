@@ -41,7 +41,7 @@ public sealed class Changelogs(IForgeClient forge, IGitHub github)
         var all = (await forge.GetNotesAsync(modId, ct)).OrderByDescending(notes => notes.Version, order)
             .SkipWhile(notes => to is not null && order.Compare(notes.Version, to) > 0).ToList();
         var wanted = all.TakeWhile((notes, at) => at == 0 || from is not null && order.Compare(notes.Version, from) > 0);
-        return string.Join("\n", wanted.Take(MostVersions).Select(notes => (notes.Version, Text: NotesText.FromHtml(notes.Html)))
+        return string.Join("\n", wanted.Take(MostVersions).Select(notes => (notes.Version, Text: notes.IsMarkdown ? NotesText.FromMarkdown(notes.Text) : NotesText.FromHtml(notes.Text)))
             .Where(notes => notes.Text.Length > 0).Select(notes => $"**{ChatText.Plain(notes.Version)}**\n{notes.Text}"));
     }
 

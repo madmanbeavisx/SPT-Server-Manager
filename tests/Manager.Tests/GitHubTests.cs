@@ -164,6 +164,28 @@ public sealed partial class GitHubTests : IDisposable
     }
 
     [Fact]
+    public async Task The_list_has_only_full_releases_and_is_kept_when_GitHub_is_away()
+    {
+        static string Entry(string tag, bool draft, bool pre) =>
+            $$"""{"tag_name":"{{tag}}","draft":{{(draft ? "true" : "false")}},"prerelease":{{(pre ? "true" : "false")}},"body":"Notes of {{tag}}","assets":[{"name":"Mod.zip","size":3}]}""";
+        _site.List = $"[{Entry("v3", true, false)},{Entry("v2-beta", false, true)},{Entry("v1", false, false)}]";
+
+        var release = Assert.Single(await _github.GetReleasesAsync("a", "b", default));
+        Assert.Equal(("v1", "Notes of v1", "Mod.zip"), (release.Tag, release.Notes, release.Archives[0].Name));
+        await _github.GetReleasesAsync("A", "b", default);
+        Assert.Single(_site.Asked);
+
+        _time.Advance(TimeSpan.FromHours(3));
+        _site.Trouble = () => new HttpResponseMessage(HttpStatusCode.BadGateway);
+        Assert.Single(await _github.GetReleasesAsync("a", "b", default));
+        Assert.Equal(2, _site.Asked.Count);
+
+        _site.Trouble = null;
+        _site.List = null;
+        await Assert.ThrowsAsync<NoReleaseException>(() => _github.GetReleasesAsync("a", "b", default));
+    }
+
+    [Fact]
     public async Task The_day_of_a_release_is_read()
     {
         _site.Release("latest", "v1.0", ("Mod.zip", "abc", true));
@@ -351,6 +373,7 @@ public sealed partial class GitHubTests : IDisposable
         private readonly Dictionary<string, string> _releases = [];
 
         public List<string> Asked { get; } = [];
+        public string? List { get; set; }
         public Dictionary<string, Func<HttpResponseMessage>> Files { get; } = [];
         public Func<HttpResponseMessage>? Trouble { get; set; }
 
@@ -381,6 +404,9 @@ public sealed partial class GitHubTests : IDisposable
             Asked.Add(address);
             if (Trouble is { } trouble) return Task.FromResult(trouble());
 
+            if (address.StartsWith("https://api.github.com/repos/", StringComparison.Ordinal) && address.EndsWith("/releases?per_page=50", StringComparison.Ordinal))
+                return Task.FromResult(List is { } list
+                    ? new HttpResponseMessage { Content = new StringContent(list) } : new HttpResponseMessage(HttpStatusCode.NotFound));
             const string api = "https://api.github.com/repos/a/b/releases/";
             if (address.StartsWith(api))
                 return Task.FromResult(_releases.TryGetValue(address[api.Length..], out var json)

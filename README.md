@@ -1,6 +1,6 @@
 # SPT Server Manager
 
-An SPT 5.0 server with [Fika](https://sp-mod.com/mod/2357/project-fika-server) to play together, and a web page to start and stop the server and install mods from the [Forge](https://sp-mod.com).
+An SPT 5.0 server with [Fika](https://github.com/project-fika/Fika-Server-CSharp) to play together, and a web page to start and stop the server and install mods from the [Forge](https://sp-mod.com).
 
 There are two ways to run it:
 
@@ -440,6 +440,6 @@ The button appears when there is a new version. The updater downloads it, stops 
 
 The code in this project is under the [MIT licence](LICENSE.md). It uses [SharpCompress](https://github.com/adamhathcock/sharpcompress), [YamlDotNet](https://github.com/aaubry/YamlDotNet), [Discord.Net](https://github.com/discord-net/Discord.Net) and [Newtonsoft.Json](https://www.newtonsoft.com/json), which are MIT too, and the page uses [GridStack](https://gridstackjs.com), also MIT.
 
-SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The image contains the SPT server as its team published it, so that licence applies to the image too. The downloads without Docker contain Microsoft's [.NET](https://github.com/dotnet/dotnet) (MIT) but not SPT: the manager gets that from its team's release page. It downloads Fika from the Forge.
+SPT and Fika are not part of this project and have their own licence, CC BY-NC-SA 4.0, which does not allow commercial use. The image contains the SPT server as its team published it, so that licence applies to the image too. The downloads without Docker contain Microsoft's [.NET](https://github.com/dotnet/dotnet) (MIT) but not SPT: the manager gets that from its team's release page. It downloads Fika from its releases on GitHub.
 
 Escape from Tarkov belongs to Battlestate Games. Players need their own copy of the game.

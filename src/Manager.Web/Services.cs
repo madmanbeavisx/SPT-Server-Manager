@@ -126,8 +126,9 @@ internal static class Services
 
     private static void AddMods(IServiceCollection services)
     {
-        services.AddSingleton<IForgeClient>(s => new ForgeClient(
-            ForgeClient.CreateHandler(), s.GetRequiredService<TimeProvider>(), s.GetRequiredService<ManagerPaths>().Downloads));
+        services.AddSingleton<IForgeClient>(s => new FikaFromGitHub(
+            new ForgeClient(ForgeClient.CreateHandler(), s.GetRequiredService<TimeProvider>(), s.GetRequiredService<ManagerPaths>().Downloads),
+            s.GetRequiredService<IGitHub>(), s.GetRequiredService<ManagerPaths>().Downloads));
         services.AddSingleton(new ModArchive([new ZipArchiveReader(), new SevenZipArchiveReader()]));
         services.AddSingleton<IModStore, ModStore>();
         services.AddSingleton<IModFiles, ModFiles>();

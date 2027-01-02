@@ -41,6 +41,13 @@ internal sealed class FakeGitHub(ManagerPaths paths) : IGitHub
         return Task.FromResult(release with { Notes = Notes.GetValueOrDefault(release.Tag) });
     }
 
+    public Task<IReadOnlyList<GitHubRelease>> GetReleasesAsync(string owner, string repo, CancellationToken ct)
+    {
+        Find(owner, repo, null);
+        return Task.FromResult<IReadOnlyList<GitHubRelease>>(_repos[$"{owner}/{repo}"]
+            .Select(r => r.Release with { Notes = Notes.GetValueOrDefault(r.Release.Tag) }).Reverse().ToList());
+    }
+
     public async Task<string> DownloadAsync(GitHubSource source, CancellationToken ct)
     {
         var (_, files) = Find(source.Owner, source.Repo, source.Tag);
@@ -59,7 +66,8 @@ internal sealed class FakeGitHub(ManagerPaths paths) : IGitHub
         if (Down is { } down) throw new GitHubUnavailableException(down);
         var releases = _repos.GetValueOrDefault($"{owner}/{repo}") ?? throw new ModRefusedException($"{owner}/{repo} has no release.");
         if (tag is null && OnlyPreReleases) throw new NoReleaseException($"{owner}/{repo} has no release.");
-        return tag is null ? releases[^1] : releases.Single(r => r.Release.Tag == tag);
+        return tag is null ? releases[^1] : releases.Find(r => r.Release.Tag == tag) is { Release: not null } found ? found
+            : throw new ModRefusedException($"{owner}/{repo} has no release {tag}, or is private.");
     }
 
     public sealed class Hold

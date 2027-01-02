@@ -626,7 +626,8 @@ public sealed partial class ApiTests
         Assert.Null(Text(mods[1], "note"));
         Assert.Equal([(false, true), (true, true), (true, false)],
             mods[1..].Select(m => (m.GetProperty("server").GetBoolean(), m.GetProperty("client").GetBoolean())));
-        Assert.All(mods, m => Assert.StartsWith("https://sp-mod.com/mod/", Text(m, "url")));
+        Assert.StartsWith("https://github.com/project-fika/", Text(mods[0], "url"));
+        Assert.All(mods[1..], m => Assert.StartsWith("https://sp-mod.com/mod/", Text(m, "url")));
         Assert.Equal("hand", Assert.Single(Items(answer, "byHand")).GetString());
         Assert.Null(Text(answer, "updatesError"));
     }

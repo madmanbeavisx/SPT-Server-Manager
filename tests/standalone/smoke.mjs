@@ -1,4 +1,4 @@
-// Tries a finished download for Windows or Linux, with the real SPT, Fika and Forge, on this computer.
+// Tries a finished download for Windows or Linux, with the real SPT and Fika, on this computer.
 //
 //   docker build -f docker/Dockerfile --target standalone -o artifacts/standalone .
 //   docker build --build-arg SPT_IMAGE=<SPT's image in docker/Dockerfile> -o artifacts/smoke-mods tests/container/crash-mod
@@ -22,7 +22,8 @@ const tested = JSON.parse(await readFile(join(import.meta.dirname, '../../versio
 const windows = process.platform === 'win32';
 const seconds = 1000;
 const password = randomBytes(18).toString('base64url');
-const someMod = { id: 2523, folder: 'acidphantasm-bosseshavegpcoins' }; // A small real server mod.
+// A small real server mod. Not from the Forge, so that a release does not wait for it.
+const someMod = { link: 'https://github.com/madmanbeavisx/Commando-Guard/releases/tag/1.0.0', name: 'Commando-Guard', folder: 'madmanbeavis-commandoguard' };
 
 const temp = await mkdtemp(join(tmpdir(), 'spt manager smoke ')); // With spaces, as people have them.
 const home = join(temp, 'SPT-Server-Manager');
@@ -201,10 +202,10 @@ async function run() {
   const usage = await api('GET', '/api/usage');
   check('it shows what the server uses', usage.cpu !== null && usage.memory > 0 && usage.ownMemory > 100e6 && usage.disk > 0, JSON.stringify(usage));
 
-  const plan = await api('POST', '/api/plan', { kind: 'install', modIds: [someMod.id] });
+  const plan = await api('POST', '/api/github', { link: someMod.link });
   await api('POST', '/api/apply', { planId: plan.id });
   const after = await waitUntil('running', 300 * seconds);
-  check('a mod from the Forge is installed', !after.lastError && await access(join(user, 'mods', someMod.folder)).then(() => true, () => false), after.lastError);
+  check('a mod from GitHub is installed', !after.lastError && await access(join(user, 'mods', someMod.folder)).then(() => true, () => false), after.lastError);
 
   check('the Discord bot is off until it is set up', (await api('GET', '/api/discord')).state === 'off');
   const since = (await api('GET', '/api/status')).runningSince;
@@ -263,7 +264,7 @@ async function run() {
   await waitUntil('running');
   check('the next start needs no setup and has the change', (await profiles()).includes('changed late') && !running.text.includes('/#'), running.text);
   const { mods } = await api('GET', '/api/mods');
-  check('and the mod', mods.some(mod => mod.ids.includes(someMod.id)), JSON.stringify(mods));
+  check('and the mod', mods.some(mod => mod.name === someMod.name), JSON.stringify(mods));
   await close();
 }
 

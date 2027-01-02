@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.1
+
+- Fixed: a new server could not be set up while the Forge is away, because Fika came from there. Fika and its updates now come from Fika's own releases on GitHub.
+- Mods from the Forge cannot be searched, installed or updated while the Forge is away. GitHub links and uploads still work.
+- 1.10.0 was never published, so this version also has what is new in it.
+
 ## 1.10.0
 
 - New: `/leaderboard` in Discord shows the best players with level, raids, survival rate and kills. You can leave players out of it on the **Discord** tab.
