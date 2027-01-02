@@ -14,11 +14,8 @@ public partial class UploadPlanner(ModArchive archives, IModFiles files, IModSto
 {
     private const int LongestName = 80;
 
-    public const string FromGitHub =
-        "This mod is from GitHub, not from the Forge. The manager cannot tell whether it works with this SPT version and Fika, or whether it needs other mods.";
-
-    private const string Uploaded =
-        "This file is not from the Forge. The manager cannot tell whether it works with this SPT version and Fika, or whether it needs other mods.";
+    private const string Unknown =
+        "The manager cannot tell whether this mod works with this SPT version and Fika, or whether it needs other mods.";
 
     /// <param name="source">Null for an upload.</param>
     public ChangePlan Plan(string file, string? fileName, GitHubSource? source = null) =>
@@ -53,7 +50,10 @@ public partial class UploadPlanner(ModArchive archives, IModFiles files, IModSto
         var layout = archives.Inspect(file);
         var places = PlacesOf(layout.Server.Values, layout.Client.Values);
 
-        var before = installed.Where(m => UploadedMods.Contains(m.ModId) && SharesPlace(m, places)).ToList();
+        // A file in common is a surer sign than a folder, in which a mod may only add something to another one.
+        var others = installed.Where(m => !FikaMods.Contains(m.ModId)).ToList();
+        var before = others.Where(m => SharesFile(m, layout)).ToList();
+        if (before.Count == 0) before = others.Where(m => !UploadedMods.IsFromForge(m) && SharesPlace(m, places)).ToList();
         if (before.Count > 1)
             throw new ModRefusedException(
                 $"This archive has files of {string.Join(" and ", before.Select(m => m.Name))}. Remove all but one of them first.");
@@ -61,18 +61,24 @@ public partial class UploadPlanner(ModArchive archives, IModFiles files, IModSto
         var id = previous?.ModId ?? UploadedMods.NextId([.. installed, .. removed]);
         files.RefuseTaken(id, layout, installed, removed);
 
-        var name = NameOf(fileName);
+        var name = previous is { ModId: > 0 } ? previous.Name : NameOf(fileName);
         var version = source?.Version ?? time.GetUtcNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var warnings = new List<string> { source is null ? Uploaded : FromGitHub };
+        var warnings = new List<string> { Unknown };
         if (previous is not null)
-            warnings.Insert(0, $"This replaces {previous.Name}{(previous.Source is null ? ", uploaded" : "")} {previous.Version}. "
-                + "Settings you changed in its server files are kept."
-                + (previous.Source is not null && source is null ? " It no longer gets updates from GitHub." : ""));
+            warnings.Insert(0, UploadedMods.IsFromForge(previous)
+                ? $"This replaces {previous.Name} {previous.Version} from the Forge. "
+                    + (source is null ? "It then gets no updates from there. " : "Its updates then come from GitHub. ")
+                    + "Settings you changed in its server files are kept."
+                : $"This replaces {previous.Name}{(previous.Source is null ? ", uploaded" : "")} {previous.Version}. "
+                    + "Settings you changed in its server files are kept."
+                    + (previous.Source is not null && source is null ? " It no longer gets updates from GitHub." : ""));
 
         var change = new ModChange(
-            previous is null ? ChangeKind.Install : ChangeKind.Update, id, "", name,
-            new ForgeVersion(0, version, "", null, "unknown"), [], new UploadedArchive(file, places), source);
-        var result = new InstalledMod(id, "", name, version, 0, false, [], Files(layout.Server.Values), Files(layout.Client.Values), source);
+            previous is null ? ChangeKind.Install : ChangeKind.Update, id, previous?.Guid ?? "", name,
+            new ForgeVersion(0, version, "", null, "unknown"), previous?.DependsOn ?? [], new UploadedArchive(file, places), source);
+        var result = new InstalledMod(
+            id, change.Guid, name, version, 0, false, change.DependsOn, Files(layout.Server.Values), Files(layout.Client.Values), source,
+            OwnFile: source is null && id > 0);
         return (new ChangePlan(Guid.NewGuid(), [change], warnings), result);
 
         static List<InstalledFile> Files(IEnumerable<string> paths) => paths.Select(path => new InstalledFile(path, "")).ToList();
@@ -93,6 +99,13 @@ public partial class UploadPlanner(ModArchive archives, IModFiles files, IModSto
         var bare = VersionAtEnd().Replace(name, "");
         return bare.Length == 0 ? name : bare;
     }
+
+    // Documents such as a license are in many mods.
+    private static bool SharesFile(InstalledMod mod, ModLayout layout) =>
+        Shares(mod.ServerFiles, layout.Server.Values) || Shares(mod.ClientFiles, layout.Client.Values);
+
+    private static bool Shares(IReadOnlyList<InstalledFile> files, IEnumerable<string> incoming) =>
+        files.Select(f => f.Path).Where(path => !DocumentFile.Is(path)).Intersect(incoming, StringComparer.OrdinalIgnoreCase).Any();
 
     private static bool SharesPlace(InstalledMod mod, IReadOnlyList<string> places) =>
         PlacesOf(mod.ServerFiles.Select(f => f.Path), mod.ClientFiles.Select(f => f.Path))

@@ -1,6 +1,6 @@
 # SPT Server Manager
 
-An SPT 5.0 server with [Fika](https://github.com/project-fika/Fika-Server-CSharp) to play together, and a web page to start and stop the server and install mods from the [Forge](https://sp-mod.com).
+An SPT 5.0 server with [Fika](https://github.com/project-fika/Fika-Server-CSharp) to play together, and a web page to start and stop the server and install mods from GitHub, from a file or from the [Forge](https://sp-mod.com).
 
 There are two ways to run it:
 
@@ -138,14 +138,16 @@ To use another port for the page, change the **left** number in `compose.yaml`, 
 - Server mods are programs. They can read and change everything SPT can, including profiles. **Only install mods you trust.**
 - Removing a mod also deletes its settings.
 - The folder `spt-server-manager` in `data/spt/mods` belongs to the manager. Its small mod saves all profiles when SPT closes, because SPT itself only does that about once a minute. The manager puts it back before every start.
-- **Mods that are not on the Forge:** click **Upload a mod** and choose a zip or 7z of up to 1 GB. Inside, it must have `user/mods/…`, `SPT_Runtime/user/mods/…` or `BepInEx/…`, because that is how the manager knows where the files go. Loose DLLs are refused.
-  - The upload gets the same backup, undo and place in the player pack as a mod from the Forge.
-  - For a new version, upload it again. If it has a folder in common with a mod you uploaded before, it updates that one and keeps the settings you changed in its server files.
-  - The manager cannot check uploads for updates, needed mods, or whether they work with SPT 5.0 and Fika.
 - **Mods on GitHub:** paste a link and click **Get from GitHub**. The link can be of the repository, which means its newest release, of one release, or of a zip or 7z in a release. If a release has several files, the page lets you choose.
   - The same rules as for uploads apply to what is inside. In addition, the manager looks for new releases and offers them with **Update**. It cannot tell whether they work with your SPT version and Fika, or need other mods, so read the release's page first.
   - An update takes the file with the same name, apart from the version. If that is not clear, the page says so, and you paste the link of the right file.
   - A pre-release is only used if you paste its own link. Private repositories and GitHub's "Source code" files do not work.
+- **Mods as a file:** click **Upload a mod** and choose a zip or 7z of up to 1 GB. Inside, it must have `user/mods/…`, `SPT_Runtime/user/mods/…` or `BepInEx/…`, because that is how the manager knows where the files go. Loose DLLs are refused.
+  - The upload gets the same backup, undo and place in the player pack as any other mod.
+  - For a new version, upload it again. If it has a folder in common with a mod you uploaded before, it updates that one and keeps the settings you changed in its server files.
+  - The manager cannot check uploads for updates, needed mods, or whether they work with SPT 5.0 and Fika.
+- **Mods on the Forge:** the search at the bottom of **Add a mod** finds them. Nothing else needs the Forge. While it cannot be reached, mods from there stay installed and work as before, but get no updates.
+  - To get updates again, paste the mod's GitHub link under **Add a mod**, or upload its new version. If it has a file in common with the installed mod, it takes its place, and the settings you changed in its server files are kept. From then on, a mod with a link gets its updates from GitHub.
 - You can also copy a mod into `data/spt/mods` yourself. Restart SPT afterwards to load it. The page lists it as "added by hand" and never changes it. There is no backup or undo for it, and it is not in the player pack.
 - **Sync mods such as NarcoNet:** upload NarcoNet like any other mod. It then sends the client mods you install on the page to players, and a change reaches them the next time they start the game. Every player installs NarcoNet once from the player pack.
   - Unless a player turns off "Delete Removed Files", NarcoNet also **deletes client mods that are not on your server** from their game, including ones they added themselves.
@@ -369,8 +371,8 @@ Players then need the new address in their launcher. Leave the old server stoppe
 
 - **Mods:** with the buttons on the page. Send players the new pack afterwards.
   - To change several mods with one restart, click **Add to queue** in each confirm window, then **Apply all** in the queue above the installed mods. It works for installs, updates, uploads, GitHub links and removals, takes the newest versions at that moment and shows them first. What cannot be done is left out and stays in the queue. If SPT does not accept the result, everything is undone and the queue stays.
-  - Mods from the Forge bring the mods they need. If one is missing or too old later, the list says so and **Fix** gets it. For uploads and mods from GitHub, you have to look after this yourself.
-  - While the page is open, it looks for updates every 30 minutes. **Check for updates** asks the Forge and GitHub at once. The Forge itself can take about 5 minutes to show a new version. Without the button, a new release on GitHub can take 2 hours to show up, because GitHub only allows 60 questions an hour.
+  - Mods from the Forge bring the mods they need, while the Forge can be reached. If one is missing or too old later, the list says so and **Fix** gets it. For uploads and mods from GitHub, you have to look after this yourself.
+  - While the page is open, it looks for updates every 30 minutes. **Check for updates** asks GitHub and the Forge at once. The Forge itself can take about 5 minutes to show a new version. Without the button, a new release on GitHub can take 2 hours to show up, because GitHub only allows 60 questions an hour.
 - **The manager:** the page says when there is a new version. Run `docker compose pull`, then `docker compose up -d`, or use [the button](#the-update-panel-button). This restarts SPT. Everything in `data` stays. Do it in the folder you already have: in a new folder, Docker starts a second, empty server.
   - **From 1.0**, once: in `compose.yaml`, replace the four lines from `build:` to `image: spt-server-manager:local` with `image: ghcr.io/madmanbeavisx/spt-server-manager:1`. Keep everything else, then do the same as above.
 - **SPT and Fika:** they come with a new version of the manager, as a pair that was tested together.
@@ -430,7 +432,7 @@ The button appears when there is a new version. The updater downloads it, stops 
 - Unit tests: `dotnet test` (.NET 10). Some only run on Linux.
 - `versions.json` names the tested pair. A job on GitHub (`.github/workflows/versions.yml`) looks every day for a new SPT or Fika, tests small steps such as SPT 5.0.2 with the container tests, and publishes them as a new version. For big ones, such as SPT 5.1, it opens an issue. `dotnet run --project tools/Versions -- find` shows what it would do.
 - The downloads without Docker: `docker build -f docker/Dockerfile --target standalone -o artifacts/standalone .` makes both, on any system with Docker. `tests/standalone/smoke.mjs` tries one for real, and says at its top how. The version of .NET in them is set in `docker/Dockerfile` and is not renewed by itself.
-- Container tests with the real SPT, Fika and Forge, in containers of their own: `docker compose -f compose.yaml -f compose.build.yaml build`, then `node tests/container/smoke.mjs`.
+- Container tests with the real SPT and Fika, in containers of their own: `docker compose -f compose.yaml -f compose.build.yaml build`, then `node tests/container/smoke.mjs`. The Forge is only tried with `--only forge`.
 - `tests/game/game-check.ps1` tries the client parts in a real SPT 5.0 game, without changing it.
 - To run your own build, use the same two files with `up -d --build`. The version of SPT is set in `docker/Dockerfile`.
 - Pushing a tag such as `v1.1.0` publishes the image.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.11.0
+
+- The Forge is now an extra that nothing else needs. If it cannot be reached, only its search and the updates of mods from there are missing, and the page says so in one line.
+- New: a GitHub link or an upload can take the place of a mod from the Forge. Its settings stay, and with a link it gets its updates from GitHub from then on.
+- New: updates of Fika are offered while the Forge is away, also if mods from there are installed.
+- News of a newer SPT comes from SPT's releases on GitHub.
+- **Add a mod** starts with the GitHub link, then the upload, then the search of the Forge.
+
 ## 1.10.1
 
 - Fixed: a new server could not be set up while the Forge is away, because Fika came from there. Fika and its updates now come from Fika's own releases on GitHub.

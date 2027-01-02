@@ -70,7 +70,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .versions dt { font-weight: 600; }
 .versions dd { margin: 0; overflow-wrap: anywhere; }
 .upload { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; margin-top: 1rem; }
-#github-form { margin: 1rem 0 .5rem; }
+#github-form { margin: 0 0 .5rem; }
+#search-form { margin-top: 1.25rem; }
 #github-help { margin: 0 0 .5rem; overflow-wrap: anywhere; }
 #github-note:empty { display: none; }
 .name { font-weight: 600; }

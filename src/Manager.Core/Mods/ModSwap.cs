@@ -66,7 +66,8 @@ internal sealed class ModSwap(
         }
 
         var details = new InstalledMod(change.ModId, change.Guid, change.Name, change.Version!.Version, change.Version.Id,
-            FikaMods.Contains(change.ModId), change.DependsOn, [], [], change.Source);
+            FikaMods.Contains(change.ModId), change.DependsOn, [], [], change.Source,
+            OwnFile: change is { Upload: not null, Source: null } && !UploadedMods.Contains(change.ModId));
         var mod = files.Install(details, prepared.Archive, installed);
         store.Save(others.Append(mod).ToList());
     }

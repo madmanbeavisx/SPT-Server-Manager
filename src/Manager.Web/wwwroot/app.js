@@ -201,13 +201,13 @@ async function loadMods() {
   await loadQueue(); // A change can settle what is in it.
   loadVersions().catch(() => {}); // The hourly check tries again.
   // The list is looked at every few minutes. If nothing changed, it is left alone for whoever is using it.
-  const list = JSON.stringify([data.mods, data.byHand]);
+  const list = JSON.stringify([data.mods, data.byHand, data.forgeNote]);
   if (list === shownMods) return;
   shownMods = list;
   $('mods').replaceChildren(
     ...mods.map(mod => row(
       mod,
-      [mod.uploaded ? `uploaded ${mod.version}` : mod.version, parts(mod), mod.builtIn && 'built in', mod.update && `${mod.update} is available${mod.untested ? ', but not tested with this SPT yet' : ''}`],
+      [mod.uploaded ? `uploaded ${mod.version}` : mod.version, parts(mod), mod.builtIn && 'built in', data.forgeNote && mod.fromForge && 'from the Forge', mod.update && `${mod.update} is available${mod.untested ? ', but not tested with this SPT yet' : ''}`],
       [mod.unsupported && 'Not for this SPT version', mod.note, mod.lacks].filter(Boolean).join(' · '),
       [
         mod.fix && button('Fix', `Get what ${mod.name} needs`, () => plan('fix', [mod.fix])),
@@ -255,7 +255,7 @@ function changeQueue(path, body) {
   });
 }
 
-function showUpdateCheck({ updatesError, updatesChecked }) {
+function showUpdateCheck({ updatesError, updatesChecked, forgeNote }) {
   const count = mods.filter(mod => mod.update).length;
   let checked = '';
   if (updatesChecked) {
@@ -264,7 +264,7 @@ function showUpdateCheck({ updatesError, updatesChecked }) {
     const when = today ? `at ${time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : `on ${time.toLocaleString()}`;
     checked = `Last checked ${when}: ${count === 0 ? 'no updates' : count === 1 ? '1 update' : `${count} updates`}.`;
   }
-  const note = [updatesError, checked].filter(Boolean).join(' ');
+  const note = [updatesError, checked, forgeNote].filter(Boolean).join(' ');
   $('mods-note').hidden = !note;
   setText('mods-note', note);
 }
@@ -280,7 +280,7 @@ function nextNotes({ next, spt, fikaPin }) {
   if (!next.pinFits) notes.push([`FIKA_VERSION in compose.yaml holds Fika at ${fikaPin}, which does not support SPT ${next.spt}. Change or remove it first.`, true]);
   if (next.unsupported.length) notes.push([`No version for SPT ${next.spt} yet: ${listOf(next.unsupported)}. SPT may then load no mods at all, so remove them first or wait.`, true]);
   if (next.needUpdate.length) notes.push([`Needs its own update for SPT ${next.spt}: ${listOf(next.needUpdate)}.`, true]);
-  if (next.unknown.length) notes.push([`Not on the Forge, so check yourself: ${listOf(next.unknown)}.`]);
+  if (next.unknown.length) notes.push([`Check yourself whether these work with SPT ${next.spt}: ${listOf(next.unknown)}.`]);
   notes.push([`Players need SPT ${next.spt} too.`]);
   return notes;
 }
@@ -1001,7 +1001,7 @@ setInterval(() => {
   loadNews().catch(() => {});
   loadVersions().catch(() => {});
 }, 3600_000);
-// The manager itself asks the Forge every half hour, and only while a page wants to know.
+// The manager itself looks for updates every half hour, and only while a page wants to know.
 setInterval(() => {
   if ($('app').hidden || document.hidden || !status || status.busy || modsOld) return;
   loadMods().catch(() => {});

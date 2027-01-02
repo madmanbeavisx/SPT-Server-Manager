@@ -29,21 +29,29 @@ public sealed class QueuePlanner(ModQueue queue, ModPlanner planner, UploadPlann
     {
         if (entries.Count == 0) return;
         var removals = Ids(e => e.Kind == ChangeKind.Remove);
-        BatchPlan batch;
-        try
-        {
-            batch = await planner.BatchAsync(new ModBatch(
-                Ids(e => e is { Kind: ChangeKind.Install, Repairs: false }), Ids(e => e.Kind == ChangeKind.Update), Ids(e => e.Repairs), removals), ct);
-        }
-        catch (ForgeUnavailableException e)
-        {
-            plan.Warnings.Add(e.Message);
-            plan.Warnings.Add("What comes from the Forge stays in the queue.");
-            batch = await planner.BatchAsync(new ModBatch([], [], [], removals), ct);
-        }
+        var updates = Ids(e => e.Kind == ChangeKind.Update);
+        var all = new ModBatch(Ids(e => e is { Kind: ChangeKind.Install, Repairs: false }), updates, Ids(e => e.Repairs), removals);
+        var batch = await TryAsync(all, "What comes from the Forge stays in the queue.")
+            // Fika comes from GitHub.
+            ?? (updates.Any(FikaMods.Contains)
+                ? await TryAsync(new ModBatch([], updates.Where(FikaMods.Contains).ToList(), [], removals), "Fika stays in the queue.") : null)
+            ?? await planner.BatchAsync(new ModBatch([], [], [], removals), ct);
         plan.Changes.AddRange(batch.Changes);
         plan.Warnings.AddRange(batch.Warnings);
         plan.Entries.AddRange(entries.Where(e => e.ModIds.Any(batch.Included.Contains)).Select(e => e.Id));
+
+        async Task<BatchPlan?> TryAsync(ModBatch part, string otherwise)
+        {
+            try
+            {
+                return await planner.BatchAsync(part, ct);
+            }
+            catch (ForgeUnavailableException e)
+            {
+                plan.Warnings.AddRange([e.Message, otherwise]);
+                return null;
+            }
+        }
 
         List<int> Ids(Func<QueueEntry, bool> which) => entries.Where(which).SelectMany(e => e.ModIds).ToList();
     }

@@ -161,26 +161,26 @@
       </div>
       <div class="grid-stack-item" gs-id="add" gs-x="7" gs-y="0" gs-w="5" gs-h="18" gs-min-w="3" gs-min-h="4">
       <section class="grid-stack-item-content">
-        <h2><label for="search">Add a mod</label></h2>
-        <form id="search-form" class="row" role="search">
-          <input id="search" type="search" placeholder="Search the Forge" autocomplete="off">
-          <button>Search</button>
-        </form>
-        <p id="search-note" class="muted" role="status"></p>
-        <ul id="results"></ul>
-        <div class="upload">
-          <span>Not on the Forge?</span>
-          <button id="upload" type="button">Upload a mod</button>
-          <input id="upload-file" type="file" accept=".zip,.7z" aria-label="Mod to upload" hidden>
-          <span class="muted">A zip or 7z of up to 1 GB, with <code>user/mods</code> or <code>BepInEx</code> inside.</span>
-        </div>
+        <h2><label for="github-link">Add a mod</label></h2>
         <form id="github-form" class="row">
-          <input id="github-link" type="text" inputmode="url" placeholder="GitHub link" aria-label="GitHub link" aria-describedby="github-help" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <input id="github-link" type="text" inputmode="url" placeholder="GitHub link" aria-describedby="github-help" autocomplete="off" autocapitalize="off" spellcheck="false">
           <button id="github-get">Get from GitHub</button>
         </form>
         <p id="github-help" class="muted">Link to a repository, a release or a file in a release, such as <code>https://github.com/name/mod</code>.</p>
         <p id="github-note" role="status"></p>
         <ul id="github-files"></ul>
+        <div class="upload">
+          <span>No link?</span>
+          <button id="upload" type="button">Upload a mod</button>
+          <input id="upload-file" type="file" accept=".zip,.7z" aria-label="Mod to upload" hidden>
+          <span class="muted">A zip or 7z of up to 1 GB, with <code>user/mods</code> or <code>BepInEx</code> inside.</span>
+        </div>
+        <form id="search-form" class="row" role="search">
+          <input id="search" type="search" placeholder="Search the Forge" aria-label="Search the Forge" autocomplete="off">
+          <button>Search</button>
+        </form>
+        <p id="search-note" class="muted" role="status"></p>
+        <ul id="results"></ul>
       </section>
       </div>
     </div>

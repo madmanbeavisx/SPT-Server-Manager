@@ -135,21 +135,19 @@ public sealed partial class ApiTests
     }
 
     [Fact]
-    public async Task Files_of_another_mod_or_added_by_hand_are_refused_before_SPT_stops()
+    public async Task Files_of_Fika_or_added_by_hand_are_refused_before_SPT_stops()
     {
         var app = App().WithFika();
-        app.Forge.WithFika().Mod(7, "Seven", "1.0.0", "compatible", "user/mods/seven/seven.dll");
+        app.Store.Save(app.Store.Load().Select(m => m with { ServerFiles = [new InstalledFile($"f{m.ModId}/fika.dll", "x")] }).ToList());
         await app.SignedInAsync();
-        await app.PostAsync("apply", new { planId = await PlanIdAsync(app, "install", 7) });
-        await app.IdleAsync();
         Directory.CreateDirectory(Path.Combine(app.Paths.UserMods, "hand"));
         var calls = app.Spt.Calls.Length;
 
-        var other = await UploadAsync(app, Archive(("user/mods/Seven/seven.dll", "x")));
+        var other = await UploadAsync(app, Archive(($"user/mods/F{FikaMods.Server}/fika.dll", "x")));
         var hand = await UploadAsync(app, Archive(("user/mods/hand/a.dll", "x")));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, other.Code);
-        Assert.Contains("Seven already has the file", other.Message);
+        Assert.Contains("already has the file", other.Message);
         Assert.Contains("added by hand", hand.Message);
         Assert.Equal(calls, app.Spt.Calls.Length);
         Assert.Empty(Uploads(app));

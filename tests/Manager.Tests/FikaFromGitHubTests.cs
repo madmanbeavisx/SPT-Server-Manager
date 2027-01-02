@@ -131,4 +131,24 @@ public sealed class FikaFromGitHubTests : IDisposable
         var plan = await new ModPlanner(_fika, new ModStore(_paths), "5.0.1").FikaAsync("3.0.0", default);
         Assert.Equal(["Project Fika - Server 3.0.0", "Project Fika 3.0.0"], plan.Changes.Select(c => $"{c.Name} {c.Version!.Version}"));
     }
+
+    [Fact]
+    public async Task Fikas_updates_need_no_Forge()
+    {
+        Fika("3.0.1", "1.3.5.48982");
+
+        var report = await _fika.GetUpdatesAsync(new Dictionary<int, string> { [FikaMods.Server] = "3.0.0", [FikaMods.Client] = "3.0.0" }, "5.0.1", default);
+
+        Assert.Equal(["3.0.1", "3.0.1"], report.Updates.Values.Select(v => v.Version));
+    }
+
+    [Fact]
+    public async Task The_newest_SPT_is_the_highest_one_with_a_download()
+    {
+        _github.Release("SP-Tushonka/build", "5.0.3");
+        _github.Release("SP-Tushonka/build", "5.1.0-BEM", ("SPT-5.1.0-50001-bbbbbbb.7z", []));
+        _github.Release("SP-Tushonka/build", "4.1.7", ("SPT-4.1.7-40743-2ef1a5a.7z", []));
+
+        Assert.Equal(new SptRelease("5.0.2", "https://github.com/SP-Tushonka/build/releases/tag/5.0.2"), await _fika.GetNewestSptAsync(default));
+    }
 }

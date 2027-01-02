@@ -132,7 +132,7 @@ public class ForgeClient : IForgeClient
     public async Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct)
     {
         if (installed.Count == 0)
-            return new UpdateReport(new Dictionary<int, ForgeVersion>(), new Dictionary<int, string>(), new HashSet<int>());
+            return UpdateReport.Empty;
 
         var mods = string.Join(',', installed.OrderBy(m => m.Key).Select(m => $"{m.Key}:{m.Value.Trim()}"));
         return await ReadAsync<UpdateReport, UpdatesDto>(

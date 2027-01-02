@@ -9,13 +9,13 @@ namespace Manager.Core.Mods;
 
 /// <summary>
 /// Answers for Fika's two mods from Fika's own releases on GitHub, and leaves every other mod to the Forge (Decorator).
-/// So SPT can be set up and started while the Forge is away.
+/// So SPT can be set up, started and kept up to date while the Forge is away. The newest SPT comes from GitHub, too.
 /// </summary>
 public sealed partial class FikaFromGitHub(IForgeClient forge, IGitHub github, string downloads) : IForgeClient
 {
     private sealed record Part(string Guid, string Name, string Repo, string File);
 
-    private const string Owner = "project-fika";
+    private const string Owner = "project-fika", SptOwner = "SP-Tushonka", SptRepo = "build";
 
     /// <summary>Where people can read about one of Fika's mods.</summary>
     public static string PageOf(int modId) => $"https://github.com/{Owner}/{Of(modId).Repo}";
@@ -44,7 +44,8 @@ public sealed partial class FikaFromGitHub(IForgeClient forge, IGitHub github, s
 
     public async Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct)
     {
-        var report = await forge.GetUpdatesAsync(WithoutFika(installed), sptVersion, ct);
+        var others = WithoutFika(installed);
+        var report = others.Count == 0 ? UpdateReport.Empty : await forge.GetUpdatesAsync(others, sptVersion, ct);
         var updates = new Dictionary<int, ForgeVersion>(report.Updates);
         foreach (var (id, version) in installed.Where(m => FikaMods.Contains(m.Key)))
             if ((await GetModAsync(id, sptVersion, null, ct)).Version is { } newest && ModVersionOrder.Instance.Compare(newest.Version, version) > 0)
@@ -89,8 +90,13 @@ public sealed partial class FikaFromGitHub(IForgeClient forge, IGitHub github, s
 
     public Task<IReadOnlyList<ForgeMod>> SearchAsync(string text, string sptVersion, CancellationToken ct) => forge.SearchAsync(text, sptVersion, ct);
     public Task<IReadOnlyList<string>> GetFilesAsync(int modId, int versionId, CancellationToken ct) => forge.GetFilesAsync(modId, versionId, ct);
-    public Task<SptRelease?> GetNewestSptAsync(CancellationToken ct) => forge.GetNewestSptAsync(ct);
     public void Refresh() => forge.Refresh();
+
+    public async Task<SptRelease?> GetNewestSptAsync(CancellationToken ct) =>
+        (await AskAsync(() => github.GetReleasesAsync(SptOwner, SptRepo, ct)))
+            .Where(r => FullVersion().IsMatch(r.Tag) && r.Archives.Any(f => SptDownload().IsMatch(f.Name)))
+            .MaxBy(r => r.Tag, ModVersionOrder.Instance) is { } newest
+            ? new SptRelease(newest.Tag, $"https://github.com/{SptOwner}/{SptRepo}/releases/tag/{newest.Tag}") : null;
 
     private static Dictionary<int, string> WithoutFika(IReadOnlyDictionary<int, string> mods) =>
         mods.Where(m => !FikaMods.Contains(m.Key)).ToDictionary();
@@ -125,7 +131,7 @@ public sealed partial class FikaFromGitHub(IForgeClient forge, IGitHub github, s
     {
         try
         {
-            var release = await github.GetReleaseAsync("SP-Tushonka", "build", spt, ct);
+            var release = await github.GetReleaseAsync(SptOwner, SptRepo, spt, ct);
             return release.Archives.Select(f => SptDownload().Match(f.Name)).FirstOrDefault(m => m.Success)?.Groups[1].Value;
         }
         catch (ModRefusedException)
@@ -150,6 +156,9 @@ public sealed partial class FikaFromGitHub(IForgeClient forge, IGitHub github, s
 
     // Kept downloads are named after a number, which GitHub does not have for a version.
     private static int IdOf(string version) => BitConverter.ToInt32(SHA256.HashData(Encoding.UTF8.GetBytes(version))) & int.MaxValue;
+
+    [GeneratedRegex(@"^[0-9]+\.[0-9]+\.[0-9]+\z")]
+    private static partial Regex FullVersion();
 
     [GeneratedRegex(@"^SPT-[0-9.]+-([0-9]+)-")]
     private static partial Regex SptDownload();

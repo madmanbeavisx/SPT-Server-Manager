@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Manager.Core.Forge;
+using Manager.Core.GitHub;
 using Manager.Core.Mods;
 
 namespace Manager.Tests;
@@ -244,15 +245,48 @@ public sealed partial class ApiTests
     {
         var app = WithFiles(App(), Mod(1, "One"));
         await app.SignedInAsync();
-        var refused = await UploadAsync(app, Archive(("user/mods/m1/a.dll", "new")), "One.zip");
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.Code);
         await EnqueueAsync(app, await PlanIdAsync(app, "remove", 1));
 
-        await EnqueueAsync(app, await UploadIdAsync(app, Archive(("user/mods/m1/a.dll", "new")), "One.zip"));
+        // It changes the same mod, so it takes the place of the removal.
+        var queue = await EnqueueAsync(app, await UploadIdAsync(app, Archive(("user/mods/m1/a.dll", "new")), "One.zip"));
+        Assert.StartsWith("update One", Assert.Single(Entries(queue)));
 
         Assert.Null(Text(await ApplyQueueAsync(app), "lastError"));
         Assert.Equal("new", File.ReadAllText(Path.Combine(app.Paths.UserMods, "m1", "a.dll")));
-        Assert.Equal("One", Uploaded(app).Name);
+        Assert.True(app.Store.Load().Single(m => m.ModId == 1).OwnFile);
+    }
+
+    [Fact]
+    public async Task An_upload_can_replace_two_mods_if_the_removal_of_one_is_in_the_queue()
+    {
+        var app = WithFiles(App(), Mod(1, "One"), Mod(2, "Two"));
+        await app.SignedInAsync();
+        var both = Archive(("user/mods/m1/a.dll", "new"), ("user/mods/m2/a.dll", "new"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await UploadAsync(app, both, "Both.zip")).Code);
+        await EnqueueAsync(app, await PlanIdAsync(app, "remove", 2));
+
+        await EnqueueAsync(app, await UploadIdAsync(app, both, "Both.zip"));
+
+        Assert.Null(Text(await ApplyQueueAsync(app), "lastError"));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(app.Paths.UserMods, "m2", "a.dll")));
+        Assert.DoesNotContain(app.Store.Load(), m => m.ModId == 2);
+    }
+
+    [Fact]
+    public async Task Fika_in_the_queue_does_not_wait_for_the_Forge()
+    {
+        var app = WithFiles(App(), Mod(1, "One"));
+        app.Forge.WithFika("3.0.1").Mod(3, "Three", "1.0.0", "compatible", "user/mods/m3/a.dll");
+        foreach (var id in new[] { FikaMods.Server, FikaMods.Client }) app.Forge.Updates[id] = app.Forge.Mods[id].Version!;
+        await app.SignedInAsync();
+        await EnqueueAsync(app, await PlanIdAsync(app, "install", 3));
+        await EnqueueAsync(app, await PlanIdAsync(app, "update", FikaMods.Server, FikaMods.Client));
+        app.Forge.Away = true;
+
+        Assert.Null(Text(await ApplyQueueAsync(app), "lastError"));
+
+        Assert.Equal("3.0.1", app.Store.Load().Single(m => m.ModId == FikaMods.Server).Version);
+        Assert.Equal(["install Three 1.0.0"], Entries(await QueueAsync(app)));
     }
 
     [Fact]
@@ -339,6 +373,27 @@ public sealed partial class ApiTests
     }
 
     // ---- What installed mods need ----
+
+    [Fact]
+    public async Task A_needed_mod_that_was_taken_over_is_left_to_the_user()
+    {
+        var library = Mod(3, "Library") with { Version = "beta", Source = new GitHubSource("a", "library", "beta", "Library.zip") };
+        var own = Mod(4, "Own library") with { OwnFile = true };
+        var fits = library with { ModId = 5, Name = "Fits", Version = "2.0.0" };
+        var app = WithFiles(App(), Mod(1, "One"), library, own, fits);
+        app.Forge.Mod(1, "One", "2.0.0", "compatible", "user/mods/m1/a.dll");
+        app.Forge.Updates[1] = ApiForge.Version(1, "2.0.0");
+        app.Forge.Dependencies[1] = [Need(3, "Library", "2.0.0"), Need(4, "Own library", "2.0.0"), Need(5, "Fits", "2.0.0")];
+        app.Forge.Accepted[1] = new() { [3] = ["2.0.0"], [4] = ["2.0.0"] };
+        await app.SignedInAsync();
+
+        Assert.Null(Text(Items((await app.GetAsync("mods")).Json, "mods").Single(m => Text(m, "name") == "One"), "lacks"));
+        var plan = (await app.PostAsync("plan", new { kind = "update", modIds = new[] { 1 } })).Json;
+
+        Assert.Equal(["update One 2.0.0"], Changes(plan));
+        Assert.Contains("One asks for Library 2.0.0, but beta is installed and not from the Forge. It is left as it is.", Items(plan, "warnings").Select(w => w.GetString()));
+        Assert.DoesNotContain(Items(plan, "warnings"), w => w.GetString()!.Contains("Fits"));
+    }
 
     [Fact]
     public async Task Missing_and_old_dependencies_are_shown_and_can_be_fixed()

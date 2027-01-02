@@ -202,8 +202,15 @@ public sealed class StandaloneTests : IDisposable
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try
         {
-            await process.StandardInput.WriteAsync(typed);
-            process.StandardInput.Close();
+            try
+            {
+                await process.StandardInput.WriteAsync(typed);
+                process.StandardInput.Close();
+            }
+            catch (IOException)
+            {
+                // It can end before it was typed, if it has no question. What it answered still counts.
+            }
             var output = process.StandardOutput.ReadToEndAsync(limit.Token);
             var error = await process.StandardError.ReadToEndAsync(limit.Token);
             await process.WaitForExitAsync(limit.Token);

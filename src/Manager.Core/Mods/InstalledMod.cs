@@ -9,6 +9,7 @@ namespace Manager.Core.Mods;
 public record InstalledFile(string Path, string Sha256);
 
 /// <param name="Source">Where it came from if that is GitHub. Lists from before 1.7 do not have it.</param>
+/// <param name="OwnFile">Whether it once came from the Forge, and an uploaded file took its place.</param>
 public record InstalledMod(
     int ModId,
     string Guid,
@@ -19,4 +20,5 @@ public record InstalledMod(
     IReadOnlyList<int> DependsOn,
     IReadOnlyList<InstalledFile> ServerFiles,
     IReadOnlyList<InstalledFile> ClientFiles,
-    GitHubSource? Source = null);
+    GitHubSource? Source = null,
+    bool OwnFile = false);

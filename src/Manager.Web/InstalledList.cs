@@ -8,11 +8,13 @@ namespace Manager.Web;
 /// <param name="Untested">Whether the update is a Fika that this SPT was not tested with.</param>
 internal sealed record InstalledRow(
     IReadOnlyList<int> Ids, string Name, string Version, string? Url, bool Server, bool Client,
-    bool BuiltIn, string? Update, bool Unsupported, string? Note, bool Uploaded, bool Untested = false, string? Lacks = null, int? Fix = null);
+    bool BuiltIn, string? Update, bool Unsupported, string? Note, bool Uploaded, bool Untested = false, string? Lacks = null, int? Fix = null,
+    bool FromForge = false);
 
-/// <param name="UpdatesChecked">When the Forge last said which updates there are.</param>
+/// <param name="UpdatesChecked">When it was last found out which updates there are.</param>
+/// <param name="ForgeNote">What it means for the mods from the Forge that it is away, or null.</param>
 internal sealed record InstalledMods(
-    IReadOnlyList<InstalledRow> Mods, IReadOnlyList<string> ByHand, string? UpdatesError, DateTimeOffset? UpdatesChecked);
+    IReadOnlyList<InstalledRow> Mods, IReadOnlyList<string> ByHand, string? UpdatesError, DateTimeOffset? UpdatesChecked, string? ForgeNote);
 
 internal interface IInstalledList
 {
@@ -39,7 +41,7 @@ internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChe
                 Lacks = news.Unmet?.GetValueOrDefault(m.ModId)?.Text,
                 Fix = news.Unmet?.GetValueOrDefault(m.ModId) is { CanFix: true } ? m.ModId : null,
             }));
-        return new InstalledMods(rows, byHand, news.Error, news.Checked);
+        return new InstalledMods(rows, byHand, news.Error, news.Checked, news.ForgeNote);
     }
 
     // The two only change together, so an update needs one version for both.
@@ -67,7 +69,7 @@ internal sealed class InstalledList(IModStore store, IModFiles files, IUpdateChe
             parts.Any(m => m.BuiltIn), update,
             parts.Any(m => report?.Incompatible.Contains(m.ModId) == true),
             note ?? (blocked is null ? null : $"There is an update, but it cannot be installed: {blocked}"),
-            UploadedMods.Contains(ids[0]) && parts[0].Source is null);
+            UploadedMods.IsOwnFile(parts[0]), FromForge: UploadedMods.IsFromForge(parts[0]));
     }
 
     private static string? UpdateOf(InstalledMod mod, UpdateReport? report) => report?.Updates.GetValueOrDefault(mod.ModId)?.Version;

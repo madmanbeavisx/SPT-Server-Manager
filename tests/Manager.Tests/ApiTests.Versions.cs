@@ -152,6 +152,13 @@ public sealed partial class ApiTests
         Assert.Equal("""{"panel":"99.0.0","spt":"5.0.7","fika":"3.0.0","unsupported":["Old"],"needUpdate":["Behind"],"unknown":["Mine"],"pinFits":true}""",
             versions.GetProperty("next").GetRawText());
 
+        // The newest SPT is known from GitHub, and the user looks after the Forge's mods.
+        app.Forge.Away = true;
+        versions = (await app.GetAsync("versions")).Json;
+        Assert.Equal(("5.0.8", null), (Text(versions, "newest"), Text(versions, "error")));
+        Assert.Equal("""{"panel":"99.0.0","spt":"5.0.7","fika":"3.0.0","unsupported":[],"needUpdate":[],"unknown":["Behind","Fine","Mine","Old"],"pinFits":true}""",
+            versions.GetProperty("next").GetRawText());
+
         app.Forge.Down = true;
         versions = (await app.GetAsync("versions")).Json;
         Assert.Equal("5.0.0", Text(versions, "spt"));

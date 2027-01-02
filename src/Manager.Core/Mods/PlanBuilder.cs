@@ -95,6 +95,12 @@ internal sealed class PlanBuilder(
         }
 
         var present = _installed.GetValueOrDefault(need.ModId);
+        if (present is not null && !UploadedMods.IsFromForge(present))
+        {
+            if (Compare(present.Version, pick.Version) != 0)
+                _warnings.Add($"{parent} asks for {need.Name} {pick.Version}, but {present.Version} is installed and not from the Forge. It is left as it is.");
+            return;
+        }
         var order = present is null ? -1 : Compare(present.Version, pick.Version);
         if (order > 0)
         {

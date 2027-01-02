@@ -66,6 +66,7 @@ internal sealed class UpdatesCommand(IInstalledList list) : IBotCommand
         var text = news.Count == 0 ? installed.UpdatesError is null ? "All mods are up to date." : ""
             : TextList.Write(news.Select(mod => $"{ChatText.Plain(mod.Name)}: {ChatText.Plain(mod.Version)} → {ChatText.Plain(mod.Update!)}"), news.Count);
         if (installed.UpdatesError is { } error) text += "\n" + ChatText.Escape(error);
+        if (installed.ForgeNote is { } note) text += "\n" + ChatText.Escape(note);
         if (installed.UpdatesChecked is { } at) text += "\nChecked " + ChatText.Ago(at);
         return BotAnswer.Of("Mod updates", text.Trim());
     }

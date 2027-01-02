@@ -33,7 +33,7 @@ public sealed partial class ApiTests
         var change = Assert.Single(Items(plan, "changes"));
         Assert.Equal(("install", "Drone", "1.0.0"), (Text(change, "kind"), Text(change, "name"), Text(change, "version")));
         Assert.Equal(["user/mods/Drone", "BepInEx/plugins/Drone"], Items(change, "adds").Select(a => a.GetString()));
-        Assert.Equal(["This mod is from GitHub, not from the Forge. The manager cannot tell whether it works with this SPT version and Fika, or whether it needs other mods."],
+        Assert.Equal(["The manager cannot tell whether this mod works with this SPT version and Fika, or whether it needs other mods."],
             Items(plan, "warnings").Select(w => w.GetString()));
         Assert.False(Directory.Exists(Path.Combine(app.Paths.UserMods, "Drone")));
 
@@ -128,20 +128,129 @@ public sealed partial class ApiTests
         Assert.Equal("v1.0.0", Uploaded(app).Source?.Tag);
     }
 
-    [Fact]
-    public async Task A_mod_from_the_Forge_is_not_overwritten_from_GitHub()
+    // ---- Taking over a mod from the Forge ----
+
+    private async Task<ManagerApp> WithForgeDroneAsync(params InstalledMod[] more)
     {
-        var app = App().WithFika();
+        var app = App().WithFika([.. more]);
         app.Forge.WithFika().Mod(7, "Seven", "1.0.0", "compatible", "user/mods/Drone/drone.dll");
         await app.SignedInAsync();
         await app.PostAsync("apply", new { planId = await PlanIdAsync(app, "install", 7) });
         await app.IdleAsync();
-        app.GitHub.Release("pilot/Drone", "v1.0.0", ("Drone.zip", Drone()));
+        return app;
+    }
 
-        var answer = await LinkAsync(app);
+    private static InstalledMod Seven(ManagerApp app) => app.Store.Load().Single(m => m.ModId == 7);
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, answer.Code);
-        Assert.Contains("already has the file", answer.Message);
+    [Fact]
+    public async Task A_link_takes_over_a_mod_from_the_Forge()
+    {
+        var app = await WithForgeDroneAsync();
+        app.Store.Save(app.Store.Load().Select(m => m.ModId == 7 ? m with { DependsOn = [8] } : m).ToList());
+        File.WriteAllText(Path.Combine(app.Paths.UserMods, "Drone", "drone.dll"), "one");
+        app.GitHub.Release("pilot/Drone", "v2.0.0", ("Drone-2.0.0.zip", Drone("two")));
+        app.Forge.Away = true;
+
+        var plan = (await LinkAsync(app)).Json;
+
+        var change = Assert.Single(Items(plan, "changes"));
+        Assert.Equal(("update", "Seven", "2.0.0"), (Text(change, "kind"), Text(change, "name"), Text(change, "version")));
+        Assert.StartsWith("This replaces Seven 1.0.0 from the Forge. Its updates then come from GitHub.", Items(plan, "warnings").First().GetString());
+        await app.PostAsync("apply", new { planId = Text(plan, "id") });
+        Assert.Null(Text(await app.IdleAsync(), "lastError"));
+
+        var mod = Seven(app);
+        Assert.Equal(("guid.7", "Seven", "2.0.0", "v2.0.0"), (mod.Guid, mod.Name, mod.Version, mod.Source?.Tag));
+        Assert.Equal([8], mod.DependsOn);
+        Assert.Equal("two", File.ReadAllText(Path.Combine(app.Paths.UserMods, "Drone", "drone.dll")));
+        Assert.Equal(DroneLink, Text(await RowAsync(app, "Seven"), "url"));
+    }
+
+    [Fact]
+    public async Task After_the_takeover_only_GitHub_is_asked()
+    {
+        var app = await WithForgeDroneAsync();
+        app.Forge.Updates[7] = ApiForge.Version(7, "9.0.0");
+        app.GitHub.Release("pilot/Drone", "v2.0.0", ("Drone-2.0.0.zip", Drone("two")));
+        await InstallLinkAsync(app);
+        app.Forge.AskedAbout.Clear();
+        app.GitHub.Release("pilot/Drone", "v3.0.0", ("Drone-3.0.0.zip", Drone("three")));
+        await app.PostAsync("updates/check");
+
+        Assert.Equal("3.0.0", Text(await RowAsync(app, "Seven"), "update"));
+        Assert.DoesNotContain(7, app.Forge.AskedAbout);
+        await app.PostAsync("apply", new { planId = await PlanIdAsync(app, "update", 7) });
+        await app.IdleAsync();
+        Assert.Equal("3.0.0", Seven(app).Version);
+    }
+
+    [Fact]
+    public async Task An_upload_takes_over_a_mod_from_the_Forge()
+    {
+        var app = await WithForgeDroneAsync();
+        app.Forge.Updates[7] = ApiForge.Version(7, "9.0.0");
+
+        var plan = (await UploadAsync(app, Drone("mine"))).Json;
+        Assert.StartsWith("This replaces Seven 1.0.0 from the Forge. It then gets no updates from there.", Items(plan, "warnings").First().GetString());
+        await app.PostAsync("apply", new { planId = Text(plan, "id") });
+        await app.IdleAsync();
+
+        Assert.Equal((7, true), (Seven(app).ModId, Seven(app).OwnFile));
+        Assert.DoesNotContain(7, UploadedMods.ForgeVersions(app.Store.Load()).Keys);
+        var row = await RowAsync(app, "Seven");
+        Assert.True(row.GetProperty("uploaded").GetBoolean());
+        Assert.Equal((null, null), (Text(row, "update"), Text(row, "url")));
+        Assert.Contains("is not on the Forge", (await app.PostAsync("plan", new { kind = "update", modIds = new[] { 7 } })).Message);
+
+        // A link gives it updates again.
+        app.GitHub.Release("pilot/Drone", "v2.0.0", ("Drone-2.0.0.zip", Drone("two")));
+        await InstallLinkAsync(app);
+        Assert.Equal(("v2.0.0", false), (Seven(app).Source?.Tag, Seven(app).OwnFile));
+    }
+
+    [Fact]
+    public async Task A_takeover_can_wait_in_the_queue()
+    {
+        var app = await WithForgeDroneAsync();
+        app.GitHub.Release("pilot/Drone", "v2.0.0", ("Drone-2.0.0.zip", Drone("two")));
+        app.Forge.Away = true;
+
+        await app.PostAsync("queue/add", new { planId = Text((await LinkAsync(app)).Json, "id") });
+        var plan = await app.PostAsync("queue/plan");
+        Assert.True(plan.Code == HttpStatusCode.OK, plan.Json.ToString());
+        await app.PostAsync("apply", new { planId = Text(plan.Json, "id") });
+        await app.IdleAsync();
+
+        Assert.Equal("2.0.0", Seven(app).Version);
+        Assert.Empty(Items((await app.GetAsync("queue")).Json, "entries"));
+    }
+
+    [Fact]
+    public async Task A_mod_that_only_adds_to_the_folder_of_another_takes_nothing_over()
+    {
+        var app = await WithForgeDroneAsync();
+        app.GitHub.Release("pilot/Addon", "v1.0.0", ("Addon.zip", Archive(("BepInEx/plugins/Addon/a.dll", "a"), ("user/mods/Drone/addon.json", "{}"))));
+
+        await InstallLinkAsync(app, "https://github.com/pilot/Addon");
+
+        Assert.Equal(("1.0.0", null), (Seven(app).Version, Seven(app).Source));
+        Assert.Equal("Addon", Uploaded(app).Name);
+    }
+
+    [Fact]
+    public async Task An_archive_with_files_of_two_mods_or_of_Fika_is_refused()
+    {
+        var app = await WithForgeDroneAsync(Installed(8, "Eight") with { ServerFiles = [new InstalledFile("Eight/e.dll", "x")] });
+        app.GitHub.Release("pilot/Both", "v1", ("Both.zip", Archive(("user/mods/Drone/drone.dll", "a"), ("user/mods/Eight/e.dll", "b"))));
+        app.Store.Save(app.Store.Load().Select(m => m.ModId == FikaMods.Server ? m with { ServerFiles = [new InstalledFile("fika-server/fika.dll", "x")] } : m).ToList());
+        app.GitHub.Release("pilot/Fika", "v1", ("Fika.zip", Archive(("user/mods/fika-server/fika.dll", "a"))));
+
+        var both = await LinkAsync(app, "https://github.com/pilot/Both");
+        var fika = await LinkAsync(app, "https://github.com/pilot/Fika");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, both.Code);
+        Assert.Contains("has files of Eight and Seven", both.Message.Replace("Seven and Eight", "Eight and Seven"));
+        Assert.Contains("already has the file", fika.Message);
         Assert.Empty(Uploads(app));
     }
 
@@ -352,10 +461,11 @@ public sealed partial class ApiTests
         Assert.Contains(Items(plan, "warnings"), w => w.GetString()!.Contains("GitHub can't be reached."));
 
         app.GitHub.Down = null;
-        app.Forge.Down = true;
+        app.Forge.Away = true;
         mods = await CheckedAsync(app);
         Assert.Equal("1.1.0", UpdateOf(mods, "Drone"));
-        Assert.Contains("The Forge can't be reached.", Text(mods, "updatesError"));
+        Assert.Null(Text(mods, "updatesError"));
+        Assert.Contains("The Forge can't be reached", Text(mods, "forgeNote"));
         plan = (await app.PostAsync("plan", new { kind = "update", modIds = both })).Json;
         Assert.Equal("Drone", Text(Items(plan, "changes").Single(), "name"));
         Assert.Contains(Items(plan, "warnings"), w => w.GetString()!.Contains("The Forge can't be reached."));

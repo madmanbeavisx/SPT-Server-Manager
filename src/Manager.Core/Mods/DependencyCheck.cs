@@ -38,6 +38,8 @@ public sealed class DependencyCheck(IForgeClient forge, string sptVersion)
             return new UnmetNeed($"Needs {need.Name}, which is not installed{Why(need)}.", canFix);
         }
 
+        // The Forge cannot judge a version that is not from there.
+        if (!FikaMods.Contains(present.ModId) && !UploadedMods.IsFromForge(present)) return null;
         if (need.Version is not { } newest || ModVersionOrder.Instance.Compare(present.Version, newest.Version) >= 0) return null;
         // There is a newer one that fits, but the older one may fit as well.
         var accepted = await forge.GetAcceptedAsync(mod.ModId, mod.Version, ct);

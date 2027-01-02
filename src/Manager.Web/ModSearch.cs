@@ -17,7 +17,19 @@ internal interface IModSearch
 internal sealed class ModSearch(
     IForgeClient forge, IModStore store, FileSides sides, ManagerSettings settings, TimeProvider time) : IModSearch
 {
-    public Task<IReadOnlyList<SearchRow>> SearchAsync(string text, CancellationToken ct) =>
+    public async Task<IReadOnlyList<SearchRow>> SearchAsync(string text, CancellationToken ct)
+    {
+        try
+        {
+            return await FindAsync(text, ct);
+        }
+        catch (ForgeUnavailableException e)
+        {
+            throw new RefusedException(StatusCodes.Status503ServiceUnavailable, e.Message + " Use a GitHub link or upload the mod.");
+        }
+    }
+
+    private Task<IReadOnlyList<SearchRow>> FindAsync(string text, CancellationToken ct) =>
         ForgeLimit.RunAsync<IReadOnlyList<SearchRow>>(ForgeLimit.Usual, time, ct, async limited =>
         {
             var found = await forge.SearchAsync(text, settings.SptVersion, limited);

@@ -1,4 +1,5 @@
-// Tries the container image with the real SPT, Fika and Forge.
+// Tries the container image with the real SPT and Fika. Nothing but the scenario "forge" needs the Forge, and that one
+// only runs if it is named.
 //
 //   docker compose -f compose.yaml -f compose.build.yaml build
 //                                                      builds the image that is tested
@@ -29,8 +30,11 @@ const seconds = 1000;
 // A zip with the one file BepInEx/plugins/SmokeClient/smoke.txt.
 const clientZip = 'UEsDBBQAAAAAAAWpll166UZJBQAAAAUAAAAlAAAAQmVwSW5FeC9wbHVnaW5zL1Ntb2tlQ2xpZW50L3Ntb2tlLnR4dHNtb2tlUEsBAhQAFAAAAAAABamWXXrpRkkFAAAABQAAACUAAAAAAAAAAAAAAIABAAAAAEJlcEluRXgvcGx1Z2lucy9TbW9rZUNsaWVudC9zbW9rZS50eHRQSwUGAAAAAAEAAQBTAAAASAAAAAAA';
 const mods = {
-  server: { id: 2523, guid: 'com.acidphantasm.bosseshavegpcoins', folder: 'acidphantasm-bosseshavegpcoins' },
-  small: { id: 2053 }, // Its download is swapped for the mod that crashes SPT.
+  server: {
+    link: 'https://github.com/madmanbeavisx/Commando-Guard/releases/tag/1.0.0',
+    guid: 'com.madmanbeavis.commandoguard', folder: 'madmanbeavis-commandoguard',
+  },
+  small: { id: 2523, guid: 'com.acidphantasm.bosseshavegpcoins' },
   needy: { id: 3147, name: 'Under Fire - Adrenaline', needs: 'Effects Manager Framework' },
 };
 
@@ -384,20 +388,46 @@ const scenarios = {
     await server.create();
     await server.waitUntil('running');
 
-    let status = await server.change('install', mods.server.id);
-    check('a real server mod is installed', status.state === 'running' && !status.lastError, status.lastError);
+    let status = await server.apply(await server.api('POST', '/api/github', { link: mods.server.link }));
+    check('a real server mod is installed from GitHub', status.state === 'running' && !status.lastError, status.lastError);
     check("SPT's log names it", await server.logHas(mods.server.guid));
     const folder = `/opt/spt/user/mods/${mods.server.folder}`;
-    check("SPT's user can change its settings file",
-      (await server.sh(`f=${folder}/config.json; cp $f /tmp/c && cat /tmp/c >$f`, { user: sptUser, mayFail: true })).code === 0);
+    check("SPT's user can change its files",
+      (await server.sh(`f=${folder}/README.md; cp $f /tmp/c && cat /tmp/c >$f`, { user: sptUser, mayFail: true })).code === 0);
 
-    status = await server.change('remove', mods.server.id);
+    // As if it had come from the Forge, with an older version.
+    const forgeId = 99999999;
+    const list = JSON.parse(await server.read('cat /data/mods.json'));
+    Object.assign(list.find(mod => mod.ModId < 0), { ModId: forgeId, Version: '0.9.0', Source: null });
+    await server.sh('cat >/data/mods.json', { user: `${managerUid}`, input: JSON.stringify(list) });
+    await server.sh(`echo '// mine' >>${folder}/config.jsonc`, { user: sptUser });
+    const plan = await server.api('POST', '/api/github', { link: mods.server.link });
+    check('a link takes over a mod from the Forge', plan.changes.length === 1 && plan.changes[0].kind === 'update'
+      && /from the Forge/.test(plan.warnings.join(' ')), JSON.stringify(plan));
+    status = await server.apply(plan);
+    const after = JSON.parse(await server.read('cat /data/mods.json')).find(mod => mod.ModId === forgeId);
+    check('it keeps its number and its settings', status.state === 'running' && !status.lastError && after?.Source?.Repo === 'Commando-Guard'
+      && (await server.read(`tail -1 ${folder}/config.jsonc`)) === '// mine', `${status.lastError} ${JSON.stringify(after?.Source)}`);
+
+    status = await server.change('remove', forgeId);
     const left = await server.read('ls /opt/spt/user/mods');
     check('it is removed', status.state === 'running' && !status.lastError && !left.includes(mods.server.folder), `${status.lastError} ${left}`);
 
     await server.sh('mkdir /opt/spt/user/mods/by-hand && echo hello >/opt/spt/user/mods/by-hand/readme.txt');
     const { byHand } = await server.api('GET', '/api/mods');
     check('a copied-in folder is "added by hand"', byHand.includes('by-hand'), JSON.stringify(byHand));
+  },
+
+  async forge({ check, note }) {
+    const server = new Server('forge');
+    await server.copySeed();
+    await server.create();
+    await server.waitUntil('running');
+
+    const { results: found } = await server.api('GET', '/api/search?q=fire');
+    check('the search finds mods', found.length > 0);
+    const status = await server.change('install', mods.small.id);
+    check('a mod is installed', status.state === 'running' && !status.lastError && await server.logHas(mods.small.guid), status.lastError);
 
     const plan = await server.plan('install', mods.needy.id);
     note(`plan: ${plan.changes.map(c => `${c.kind} ${c.name} ${c.version}`).join(', ')}`);
@@ -408,7 +438,7 @@ const scenarios = {
 
   async rollback({ check }) {
     const server = new Server('rollback');
-    const [{ crashMod }, version] = await Promise.all([buildBadMods(), newestVersion(mods.small.id), server.copySeed()]);
+    const [{ crashMod }] = await Promise.all([buildBadMods(), server.copySeed()]);
     await server.create();
     await server.waitUntil('running');
     await server.makeProfile();
@@ -419,9 +449,7 @@ const scenarios = {
     await server.api('POST', '/api/server/start');
     await server.waitUntil('running');
 
-    // The manager keeps downloads by the version's number, so this is what it installs.
-    await server.sh(`umask 077; cat >/data/downloads/${mods.small.id}-${version}`, { user: `${managerUid}`, input: crashMod });
-    const status = await server.change('install', mods.small.id);
+    const status = await server.apply(await server.upload(crashMod, 'crash.zip'));
     check('a mod that crashes SPT is reported', /did not start/.test(status.lastError), status.lastError);
     check('the previous mods are back and SPT runs', /previous mods are back/.test(status.lastError) && status.state === 'running', status.lastError);
     check('the mod really ran', await server.logHas("The smoke test's mod ends SPT now."));
@@ -710,14 +738,6 @@ async function seenAddress(server) {
   return [...new Set(addresses)].filter(a => a !== '127.0.0.1').join(', ') || 'unknown';
 }
 
-/** The number of the newest version for this SPT, as the manager picks it. */
-async function newestVersion(id) {
-  const response = await fetch(
-    `https://sp-mod.com/api/v0/mod/${id}/versions?filter[spt_version]=${sptVersion}&per_page=1&sort=-version`,
-    { headers: { 'User-Agent': 'spt-server-manager/1.0' } });
-  return (await response.json()).data[0].id;
-}
-
 async function buildBadMods() {
   const folder = await mkdtemp(join(tmpdir(), 'spt-manager-smoke-'));
   try {
@@ -862,7 +882,7 @@ async function main() {
   if (!only || only === seed) await play(seed);
   else await makeSeed();
   // Each runs a full SPT, so at most two at once.
-  const waiting = only ? [only].filter(name => name !== seed) : Object.keys(scenarios).filter(name => name !== seed);
+  const waiting = only ? [only].filter(name => name !== seed) : Object.keys(scenarios).filter(name => name !== seed && name !== 'forge');
   await Promise.all([1, 2].map(async () => {
     while (waiting.length > 0) await play(waiting.shift());
   }));

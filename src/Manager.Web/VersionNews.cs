@@ -13,7 +13,7 @@ internal sealed record Versions(
 /// <param name="Panel">The newer panel that brings them, or null if this one does.</param>
 /// <param name="Unsupported">Installed mods that have no version for this SPT.</param>
 /// <param name="NeedUpdate">Those that have one, but not the installed one.</param>
-/// <param name="Unknown">Those the Forge does not know.</param>
+/// <param name="Unknown">Those that only the user can check.</param>
 /// <param name="PinFits">Whether the Fika that the user holds supports this SPT.</param>
 internal sealed record NextVersions(
     string? Panel, string Spt, string Fika, IReadOnlyList<string> Unsupported, IReadOnlyList<string> NeedUpdate,
@@ -38,12 +38,20 @@ internal sealed class VersionNews(
         var versions = new Versions(settings.SptVersion, null, null, fika.InstalledVersion(), settings.TestedSpt, settings.TestedFika, settings.FikaPin, next, null);
         try
         {
-            return await ForgeLimit.RunAsync(ForgeLimit.Usual, time, ct, async limited =>
+            var newest = await ForgeLimit.RunAsync(ForgeLimit.Usual, time, ct, forge.GetNewestSptAsync, "GitHub");
+            if (newest is not null && ModVersionOrder.Instance.Compare(newest.Version, settings.SptVersion) > 0)
+                versions = versions with { Newest = newest.Version, Url = newest.Url };
+            if (next is null || next.Spt == settings.SptVersion) return versions;
+
+            next = await CheckModsAsync(next, ct);
+            versions = versions with { Next = next };
+            return settings.FikaPin is not { } pin ? versions : versions with
             {
-                if (await forge.GetNewestSptAsync(limited) is { } newest && ModVersionOrder.Instance.Compare(newest.Version, settings.SptVersion) > 0)
-                    versions = versions with { Newest = newest.Version, Url = newest.Url };
-                return next is null || next.Spt == settings.SptVersion ? versions : versions with { Next = await CheckAsync(next, limited) };
-            });
+                Next = next with
+                {
+                    PinFits = await ForgeLimit.RunAsync(ForgeLimit.Usual, time, ct, limited => SupportsAsync(FikaMods.Server, pin, next.Spt, limited), "GitHub"),
+                },
+            };
         }
         catch (ForgeUnavailableException e)
         {
@@ -51,24 +59,36 @@ internal sealed class VersionNews(
         }
     }
 
-    private async Task<NextVersions> CheckAsync(NextVersions next, CancellationToken ct)
+    // Without the Forge, the user has to look after its mods as well.
+    private async Task<NextVersions> CheckModsAsync(NextVersions next, CancellationToken ct)
     {
         var installed = store.Load();
         var mods = installed.Where(m => !FikaMods.Contains(m.ModId)).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        var report = await forge.GetUpdatesAsync(UploadedMods.ForgeVersions(installed), next.Spt, ct);
-
-        // The Forge offers updates without saying whether the installed version would do.
-        var needUpdate = new List<string>();
-        foreach (var mod in mods.Where(m => report.Updates.ContainsKey(m.ModId)))
-            if (!await SupportsAsync(mod.ModId, mod.Version, next.Spt, ct)) needUpdate.Add(mod.Name);
-
-        return next with
+        var all = next with { Unknown = mods.Select(m => m.Name).ToList() };
+        if (!mods.Any(UploadedMods.IsFromForge)) return all;
+        try
         {
-            Unsupported = mods.Where(m => report.Incompatible.Contains(m.ModId)).Select(m => m.Name).ToList(),
-            NeedUpdate = needUpdate,
-            Unknown = mods.Where(m => UploadedMods.Contains(m.ModId)).Select(m => m.Name).ToList(),
-            PinFits = settings.FikaPin is not { } pin || await SupportsAsync(FikaMods.Server, pin, next.Spt, ct),
-        };
+            return await ForgeLimit.RunAsync(ForgeLimit.Usual, time, ct, async limited =>
+            {
+                var report = await forge.GetUpdatesAsync(UploadedMods.ForgeVersions(installed), next.Spt, limited);
+
+                // The Forge offers updates without saying whether the installed version would do.
+                var needUpdate = new List<string>();
+                foreach (var mod in mods.Where(m => report.Updates.ContainsKey(m.ModId)))
+                    if (!await SupportsAsync(mod.ModId, mod.Version, next.Spt, limited)) needUpdate.Add(mod.Name);
+
+                return next with
+                {
+                    Unsupported = mods.Where(m => report.Incompatible.Contains(m.ModId)).Select(m => m.Name).ToList(),
+                    NeedUpdate = needUpdate,
+                    Unknown = mods.Where(m => !UploadedMods.IsFromForge(m)).Select(m => m.Name).ToList(),
+                };
+            });
+        }
+        catch (ForgeUnavailableException)
+        {
+            return all;
+        }
     }
 
     private async Task<bool> SupportsAsync(int modId, string version, string spt, CancellationToken ct) =>

@@ -48,7 +48,7 @@ public class ModPlanner(IForgeClient forge, IModStore store, string sptVersion, 
     {
         var installed = store.Load();
         var mod = Find(installed, modId);
-        if (UploadedMods.Contains(modId)) throw new ModRefusedException($"{mod.Name} is not on the Forge.");
+        if (!UploadedMods.IsFromForge(mod)) throw new ModRefusedException($"{mod.Name} is not on the Forge.");
         var plan = await new PlanBuilder(forge, sptVersion, installed, [], [mod]).BuildAsync(ct);
         return plan.Changes.Count > 0
             ? plan with { Repairs = new ModName(modId, mod.Name) }
@@ -93,7 +93,34 @@ public class ModPlanner(IForgeClient forge, IModStore store, string sptVersion, 
             return [];
         }
 
-        var report = await forge.GetUpdatesAsync(UploadedMods.ForgeVersions(installed), sptVersion, ct);
+        // Fika's updates come from GitHub. If one of the two is away, the other's updates still go ahead.
+        var report = UpdateReport.Empty;
+        var fromForge = wanted.Where(UploadedMods.IsFromForge).ToList();
+        if (fika)
+        {
+            try
+            {
+                report = await forge.GetUpdatesAsync(FikaPair(installed).ToDictionary(m => m.ModId, m => m.Version), sptVersion, ct);
+            }
+            catch (ForgeUnavailableException e) when (fromForge.Count > 0)
+            {
+                fika = false;
+                wanted.RemoveAll(m => FikaMods.Contains(m.ModId));
+                leftOut.Add($"Fika is not updated: {e.Message}");
+            }
+        }
+        if (fromForge.Count > 0)
+        {
+            try
+            {
+                report = report.And(await forge.GetUpdatesAsync(UploadedMods.ForgeVersions(installed), sptVersion, ct));
+            }
+            catch (ForgeUnavailableException e) when (fika)
+            {
+                wanted.RemoveAll(fromForge.Contains);
+                leftOut.AddRange(fromForge.Select(m => $"{m.Name} is not updated: {e.Message}"));
+            }
+        }
         var targets = new List<PlanTarget>();
         foreach (var mod in wanted)
         {
@@ -207,7 +234,7 @@ public class ModPlanner(IForgeClient forge, IModStore store, string sptVersion, 
         [Find(installed, FikaMods.Server), Find(installed, FikaMods.Client)];
 
     private string WhyNot(InstalledMod mod, UpdateReport report) =>
-        UploadedMods.Contains(mod.ModId) ? $"{mod.Name} is not on the Forge. Upload its new version."
+        UploadedMods.IsOwnFile(mod) ? $"{mod.Name} is not on the Forge. Upload its new version."
         : report.Blocked.TryGetValue(mod.ModId, out var reason) ? $"{mod.Name} is not updated: {reason}"
         : report.Incompatible.Contains(mod.ModId) ? $"{mod.Name} is not updated: it has no version for SPT {sptVersion}."
         : $"{mod.Name} is already up to date.";

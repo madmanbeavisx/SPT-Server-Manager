@@ -19,7 +19,7 @@ public sealed class Changelogs(IForgeClient forge, IGitHub github)
         try
         {
             var text = mod.Source is { } source ? await FromGitHubAsync(source, to, ct)
-                : UploadedMods.Contains(mod.ModId) ? "" : await FromForgeAsync(mod.ModId, from, to, ct);
+                : UploadedMods.IsOwnFile(mod) ? "" : await FromForgeAsync(mod.ModId, from, to, ct);
             return text.Length == 0 ? null : CutLines(text);
         }
         catch (Exception e) when (e is ForgeUnavailableException or GitHubUnavailableException or ModRefusedException)

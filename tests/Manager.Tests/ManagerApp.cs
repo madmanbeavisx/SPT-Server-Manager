@@ -291,6 +291,9 @@ internal sealed class ApiForge(string downloads) : IForgeClient
     private int _reading;
 
     public volatile bool Down;
+
+    /// <summary>Only the Forge is away. Fika and the newest SPT come from GitHub, so they still work.</summary>
+    public volatile bool Away;
     public ConcurrentDictionary<int, ForgeMod> Mods { get; } = new();
     public ConcurrentDictionary<int, string[]> Files { get; } = new();
     public Dictionary<int, ForgeVersion> Updates { get; } = [];
@@ -298,6 +301,7 @@ internal sealed class ApiForge(string downloads) : IForgeClient
     public HashSet<int> Incompatible { get; } = [];
     public ConcurrentQueue<int> AskedAbout { get; } = new();
     public int UpdateChecks;
+    public int FikaChecks;
     public int Refreshes;
     public int FileReads;
     public int MostFileReadsAtOnce;
@@ -332,7 +336,7 @@ internal sealed class ApiForge(string downloads) : IForgeClient
 
     public async Task<ForgeMod> GetModAsync(int modId, string sptVersion, string? version, CancellationToken ct)
     {
-        await CallAsync(null, ct);
+        await CallAsync(null, ct, modId);
         var mod = Mods.GetValueOrDefault(modId) ?? new ForgeMod(modId, "", "Mod " + modId, "", "", null);
         return version is null || mod.Version?.Version == version ? mod : mod with { Version = null };
     }
@@ -355,7 +359,7 @@ internal sealed class ApiForge(string downloads) : IForgeClient
 
     public async Task<IReadOnlyList<ForgeDependency>> GetDependenciesAsync(int modId, string version, string sptVersion, CancellationToken ct)
     {
-        await CallAsync(OnDependencies, ct);
+        await CallAsync(OnDependencies, ct, modId);
         return Dependencies.GetValueOrDefault(modId) ?? [];
     }
 
@@ -383,7 +387,7 @@ internal sealed class ApiForge(string downloads) : IForgeClient
 
     public async Task<IReadOnlyList<ReleaseNotes>> GetNotesAsync(int modId, CancellationToken ct)
     {
-        await CallAsync(null, ct);
+        await CallAsync(null, ct, modId);
         return Notes.GetValueOrDefault(modId) ?? [];
     }
 
@@ -393,21 +397,26 @@ internal sealed class ApiForge(string downloads) : IForgeClient
 
     public async Task<SptRelease?> GetNewestSptAsync(CancellationToken ct)
     {
-        await CallAsync(null, ct);
+        await CallAsync(null, ct, FikaMods.Server);
         return NewestSpt;
     }
 
     public async Task<UpdateReport> GetUpdatesAsync(IReadOnlyDictionary<int, string> installed, string sptVersion, CancellationToken ct)
     {
-        Interlocked.Increment(ref UpdateChecks);
-        foreach (var id in installed.Keys) AskedAbout.Enqueue(id);
-        await CallAsync(OnUpdates, ct);
-        return new UpdateReport(Updates, Blocked, Incompatible);
+        var ids = installed.Keys.ToList();
+        var fika = ids.All(FikaMods.Contains);
+        if (fika) Interlocked.Increment(ref FikaChecks);
+        else Interlocked.Increment(ref UpdateChecks);
+        foreach (var id in ids) AskedAbout.Enqueue(id);
+        await CallAsync(fika ? null : OnUpdates, ct, [.. ids]);
+        return new UpdateReport(
+            Updates.Where(u => ids.Contains(u.Key)).ToDictionary(), Blocked.Where(b => ids.Contains(b.Key)).ToDictionary(),
+            Incompatible.Where(ids.Contains).ToHashSet());
     }
 
     public async Task<string> DownloadAsync(int modId, ForgeVersion version, CancellationToken ct)
     {
-        await CallAsync(OnDownload, ct);
+        await CallAsync(OnDownload, ct, modId);
         Directory.CreateDirectory(downloads);
         var file = Path.Combine(downloads, $"{modId}-{version.Id}");
         if (File.Exists(file)) return file;
@@ -420,10 +429,10 @@ internal sealed class ApiForge(string downloads) : IForgeClient
         return file;
     }
 
-    private async Task CallAsync(Func<CancellationToken, Task>? hook, CancellationToken ct)
+    private async Task CallAsync(Func<CancellationToken, Task>? hook, CancellationToken ct, params int[] about)
     {
         ct.ThrowIfCancellationRequested();
-        if (Down) throw new ForgeUnavailableException("The Forge can't be reached.");
+        if (Down || Away && !(about.Length > 0 && about.All(FikaMods.Contains))) throw new ForgeUnavailableException("The Forge can't be reached.");
         if (hook is not null) await hook(ct);
     }
 

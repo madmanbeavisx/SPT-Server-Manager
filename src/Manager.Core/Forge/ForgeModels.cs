@@ -16,7 +16,14 @@ public record ForgeDependency(int ModId, string Name, ForgeVersion? Version, boo
 public record UpdateReport(
     IReadOnlyDictionary<int, ForgeVersion> Updates,
     IReadOnlyDictionary<int, string> Blocked,
-    IReadOnlySet<int> Incompatible);
+    IReadOnlySet<int> Incompatible)
+{
+    public static UpdateReport Empty { get; } = new(new Dictionary<int, ForgeVersion>(), new Dictionary<int, string>(), new HashSet<int>());
+
+    /// <summary>Joins it with a report about other mods.</summary>
+    public UpdateReport And(UpdateReport other) => new(
+        Updates.Concat(other.Updates).ToDictionary(), Blocked.Concat(other.Blocked).ToDictionary(), Incompatible.Union(other.Incompatible).ToHashSet());
+}
 
 /// <summary>What the author wrote about a release, as HTML or as Markdown.</summary>
 public record ReleaseNotes(string Version, string Text, bool IsMarkdown = false);

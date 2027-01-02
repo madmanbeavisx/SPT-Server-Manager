@@ -613,16 +613,17 @@ public sealed partial class ApiTests
 
         var answer = (await app.GetAsync("mods")).Json;
 
-        Assert.Equal(["mods", "byHand", "updatesError", "updatesChecked"], Names(answer));
+        Assert.Equal(["mods", "byHand", "updatesError", "updatesChecked", "forgeNote"], Names(answer));
         var mods = Items(answer, "mods");
         Assert.All(mods, m => Assert.Equal(
-            ["ids", "name", "version", "url", "server", "client", "builtIn", "update", "unsupported", "note", "uploaded", "untested", "lacks", "fix"], Names(m)));
+            ["ids", "name", "version", "url", "server", "client", "builtIn", "update", "unsupported", "note", "uploaded", "untested", "lacks", "fix", "fromForge"], Names(m)));
         Assert.Equal(["Fika", "Good", "Held", "Old"], mods.Select(m => Text(m, "name")));
         Assert.Equal([FikaServer, FikaClient], Items(mods[0], "ids").Select(i => i.GetInt32()));
         Assert.Equal([true, false, false, false], mods.Select(m => m.GetProperty("builtIn").GetBoolean()));
         Assert.Equal(["3.1.0", "1.1.0", null, null], mods.Select(m => Text(m, "update")));
         Assert.Equal([false, false, false, true], mods.Select(m => m.GetProperty("unsupported").GetBoolean()));
         Assert.Contains("Old needs version ^1.0.0.", Text(mods[2], "note"));
+        Assert.Equal([false, true, true, true], mods.Select(m => m.GetProperty("fromForge").GetBoolean()));
         Assert.Null(Text(mods[1], "note"));
         Assert.Equal([(false, true), (true, true), (true, false)],
             mods[1..].Select(m => (m.GetProperty("server").GetBoolean(), m.GetProperty("client").GetBoolean())));
@@ -649,57 +650,104 @@ public sealed partial class ApiTests
     public async Task Forge_down_keeps_the_rest_working()
     {
         var app = App().WithFika(Installed(1, "One"));
-        app.Forge.Down = true;
+        app.Forge.Away = true;
         await app.SignedInAsync();
 
         var search = await app.GetAsync("search?q=x");
-        Assert.Equal((HttpStatusCode.ServiceUnavailable, "The Forge can't be reached."), (search.Code, search.Message));
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, "The Forge can't be reached. Use a GitHub link or upload the mod."), (search.Code, search.Message));
         Assert.Equal("running", Text(await app.StatusAsync(), "state"));
         var mods = (await app.GetAsync("mods")).Json;
         Assert.Equal(2, Items(mods, "mods").Length);
-        Assert.Contains("The Forge can't be reached.", Text(mods, "updatesError"));
+        Assert.Null(Text(mods, "updatesError"));
         foreach (var button in new[] { "stop", "start", "restart" })
             Assert.Equal(HttpStatusCode.OK, (await app.PostAsync("server/" + button)).Code);
     }
 
+    private const string ForgeNote =
+        "The Forge can't be reached, so mods from there get no updates. To update one, paste its GitHub link under \"Add a mod\".";
+
+    private static async Task<(string? Error, string? Note, string? Fika, string? One)> NewsAsync(ManagerApp app)
+    {
+        var mods = (await app.GetAsync("mods")).Json;
+        return (Text(mods, "updatesError"), Text(mods, "forgeNote"), Of("Fika"), Of("One"));
+
+        string? Of(string name) => Items(mods, "mods").Where(m => Text(m, "name") == name).Select(m => Text(m, "update")).SingleOrDefault();
+    }
+
     [Fact]
-    public async Task Updates_are_checked_now_and_then()
+    public async Task A_Forge_that_is_away_is_a_note_and_asked_again_after_half_an_hour()
     {
         var app = App().WithFika(Installed(1, "One"));
-        app.Forge.Down = true;
+        app.Forge.Away = true;
         await app.SignedInAsync();
         app.Forge.Updates[1] = ApiForge.Version(1, "1.1.0");
 
-        async Task<(string? Error, string? Update)> LookAsync()
-        {
-            var mods = (await app.GetAsync("mods")).Json;
-            return (Text(mods, "updatesError"), Items(mods, "mods").Where(m => Text(m, "name") == "One").Select(m => Text(m, "update")).SingleOrDefault());
-        }
+        Assert.Equal((null, ForgeNote, null, null), await NewsAsync(app));
+        app.Forge.Away = false;
+        app.Time.Advance(TimeSpan.FromMinutes(29));
+        Assert.Equal(ForgeNote, (await NewsAsync(app)).Note);
+        Assert.Equal(1, app.Forge.UpdateChecks);
 
-        Assert.NotNull((await LookAsync()).Error);
+        // It works again without a restart.
+        app.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal((null, null, null, "1.1.0"), await NewsAsync(app));
+
+        // An older answer is better than none.
+        app.Time.Advance(TimeSpan.FromMinutes(30));
+        app.Forge.Away = true;
+        Assert.Equal((null, ForgeNote, null, "1.1.0"), await NewsAsync(app));
+        Assert.Equal(3, app.Forge.UpdateChecks);
+
+        app.Forge.Away = false;
+        await app.PostAsync("updates/check");
+        Assert.Equal((null, null, null, "1.1.0"), await NewsAsync(app));
+        Assert.Equal(4, app.Forge.UpdateChecks);
+    }
+
+    [Fact]
+    public async Task Without_mods_from_the_Forge_nobody_hears_that_it_is_away()
+    {
+        var app = App().WithFika();
+        app.Forge.Away = true;
+        await app.SignedInAsync();
+
+        Assert.Equal((null, null, null, null), await NewsAsync(app));
+        Assert.Equal(0, app.Forge.UpdateChecks);
+    }
+
+    [Fact]
+    public async Task Fika_is_updated_while_the_Forge_is_away()
+    {
+        var app = App().WithFika(Installed(1, "One"));
+        app.Forge.WithFika("3.1.0");
+        foreach (var id in new[] { FikaServer, FikaClient }) app.Forge.Updates[id] = app.Forge.Mods[id].Version!;
+        app.Forge.Updates[1] = ApiForge.Version(1, "2.0.0");
+        app.Forge.Away = true;
+        await app.SignedInAsync();
+
+        Assert.Equal((null, ForgeNote, "3.1.0", null), await NewsAsync(app));
+        // As with "Update all" on a page that still shows the other update.
+        var plan = (await app.PostAsync("plan", new { kind = "update", modIds = new[] { FikaServer, FikaClient, 1 } })).Json;
+        Assert.Equal(2, Items(plan, "changes").Length);
+        Assert.Contains("One is not updated: The Forge can't be reached.", Items(plan, "warnings").Select(w => w.GetString()));
+        await app.PostAsync("apply", new { planId = Text(plan, "id") });
+        Assert.Null(Text(await app.IdleAsync(), "lastError"));
+        Assert.Equal("3.1.0", app.Store.Load().Single(m => m.ModId == FikaServer).Version);
+    }
+
+    [Fact]
+    public async Task Trouble_with_Fikas_updates_is_told_and_soon_asked_again()
+    {
+        var app = App().WithFika();
+        app.Forge.Down = true; // So GitHub is, too.
+        await app.SignedInAsync();
+
+        Assert.StartsWith("Fika's updates could not be checked.", (await NewsAsync(app)).Error);
         app.Forge.Down = false;
         app.Time.Advance(TimeSpan.FromSeconds(59));
-        Assert.NotNull((await LookAsync()).Error);
-        Assert.Equal(1, app.Forge.UpdateChecks);
+        Assert.NotNull((await NewsAsync(app)).Error);
         app.Time.Advance(TimeSpan.FromSeconds(1));
-        Assert.Equal((null, "1.1.0"), await LookAsync());
-        Assert.Equal(2, app.Forge.UpdateChecks);
-
-        app.Time.Advance(TimeSpan.FromMinutes(29));
-        await LookAsync();
-        Assert.Equal(2, app.Forge.UpdateChecks);
-        app.Time.Advance(TimeSpan.FromMinutes(1));
-        app.Forge.Down = true;
-        // An older answer is better than none.
-        var stale = await LookAsync();
-        Assert.Equal("1.1.0", stale.Update);
-        Assert.NotNull(stale.Error);
-        app.Forge.Down = false;
-
-        await app.PostAsync("apply", new { planId = await PlanIdAsync(app, "remove", 1) });
-        await app.IdleAsync();
-        await LookAsync();
-        Assert.Equal(4, app.Forge.UpdateChecks);
+        Assert.Null((await NewsAsync(app)).Error);
     }
 
     [Fact]
@@ -765,7 +813,8 @@ public sealed partial class ApiTests
         var app = App().WithFika(Installed(1, "One"));
         var hold = new Hold();
         app.Forge.OnUpdates = hold.WaitAsync;
-        app.Forge.Updates[1] = ApiForge.Version(1, "1.1.0");
+        app.Forge.WithFika("3.1.0");
+        foreach (var id in new[] { FikaServer, FikaClient }) app.Forge.Updates[id] = app.Forge.Mods[id].Version!;
         await app.SignedInAsync();
 
         var asked = app.GetAsync("mods");
@@ -775,11 +824,12 @@ public sealed partial class ApiTests
         var early = (await asked).Json;
         Assert.Equal(2, Items(early, "mods").Length);
         Assert.Contains("Still checking", Text(early, "updatesError"));
+        Assert.Equal("3.1.0", Text(Items(early, "mods")[0], "update"));
 
         // Given up after 20 seconds in all.
         app.Time.Advance(TimeSpan.FromSeconds(17));
         var late = (await app.GetAsync("mods")).Json;
-        Assert.Contains("too long", Text(late, "updatesError"));
+        Assert.Equal((null, ForgeNote), (Text(late, "updatesError"), Text(late, "forgeNote")));
         Assert.Equal(1, app.Forge.UpdateChecks);
     }
 
@@ -827,7 +877,7 @@ public sealed partial class ApiTests
     [Fact]
     public async Task Mod_that_arrives_during_the_update_check_is_not_called_added_by_hand()
     {
-        var app = App().WithFika();
+        var app = App().WithFika(Installed(1, "One"));
         Directory.CreateDirectory(Path.Combine(app.Paths.UserMods, "hand"));
         var hold = new Hold();
         app.Forge.OnUpdates = hold.WaitAsync;
